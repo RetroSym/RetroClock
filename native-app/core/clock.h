@@ -1,0 +1,145 @@
+// clock: the app's state (alarms, timers, stopwatch, world clock cities, bedtime,
+// settings), the rules that move it, and its save file. Portable C++98, no Symbian types:
+// the phone side asks this code what to hand to the phone's alarm service and when a
+// timer is due, so the logic can be tested on the build PC.
+//
+// Times: "local" values are wall-clock seconds since 1970 in the phone's time zone,
+// "utc" values are milliseconds since 1970 UTC (timers and the stopwatch use UTC so a
+// time zone change or the clock being set does not stretch them... the phone still
+// moves UTC when the clock is set by hand, which nobody can avoid).
+#ifndef GL_CLOCK_H
+#define GL_CLOCK_H
+#include "gtypes.h"
+
+namespace gl {
+
+enum { kMaxAlarms = 40, kMaxTimers = 12, kMaxCities = 30, kMaxLaps = 99,
+       kMaxSrv = 7, kLabelCap = 48 };
+
+// ------------------------------------------------------------------ alarms
+struct Alarm
+{
+    int id;                 // ours, stable while the app runs and in the save file
+    int hh, mm;
+    int days;               // kMon..kSun bits, 0 = once
+    bool on;
+    bool wake;              // the "Wake up" alarm (at most one), shown on top and on Bedtime
+    char label[kLabelCap];
+    int srvCount;           // ids the phone's alarm service gave us for this alarm
+    i32 srv[kMaxSrv];
+};
+
+// what to hand the phone's alarm service for one alarm
+enum SrvRepeat { kRepeatOnce = 0, kRepeatDaily, kRepeatWeekly };
+struct SrvEntry
+{
+    int repeat;             // SrvRepeat
+    i64 dueLocal;           // first due time, local wall seconds
+};
+// one entry for a one-time or every-day alarm, else one weekly entry per chosen day
+// (ordered Monday..Sunday). Returns the count (0 when the alarm is off).
+int planAlarm(const Alarm& a, i64 nowLocal, SrvEntry* out);
+
+// the alarm service lost one of our entries (the user deleted or switched it off in the
+// phone's own Clock app, or a one-time alarm went off): the app follows the phone and shows
+// the alarm as off. exists(ctx, id) tells whether the service still has that id active.
+// Returns true when the alarm was changed. srv ids are kept for the caller to delete.
+typedef bool (*SrvExists)(void* ctx, i32 id);
+bool reconcileAlarm(Alarm& a, SrvExists exists, void* ctx);
+
+// ------------------------------------------------------------------ timers
+enum TimerState { kTimerReady = 0, kTimerRunning, kTimerPaused };
+struct Timer
+{
+    int id;
+    i64 totalMs;            // the length it was set to (+1:00 adds to it)
+    int state;              // TimerState
+    i64 leftMs;             // ready/paused: time left
+    i64 endUtc;             // running: when it reaches 0 (UTC ms)
+    i32 srv;                // backup alarm in the phone's alarm service, 0 = none
+    char label[kLabelCap];
+};
+i64 timerLeft(const Timer& t, i64 nowUtc);      // negative once it is over
+bool timerRinging(const Timer& t, i64 nowUtc);
+void timerStart(Timer& t, i64 nowUtc);
+void timerPause(Timer& t, i64 nowUtc);
+void timerReset(Timer& t);
+void timerAddMinute(Timer& t, i64 nowUtc);     // a ringing timer restarts with one minute
+// when the phone should ring for a running timer if the app is not running:
+// the first whole minute at least one second after the end (the service rings on minutes),
+// UTC seconds
+i64 timerBackupDue(const Timer& t);
+// 0..1 of the ring drawn around a timer
+float timerProgress(const Timer& t, i64 nowUtc);
+
+// ------------------------------------------------------------------ stopwatch
+struct Stopwatch
+{
+    bool running;
+    i64 startUtc;           // when the current run started
+    i64 accMs;              // time from earlier runs
+    int laps;
+    i64 lapTotal[kMaxLaps]; // total time at each lap press
+};
+i64 swElapsed(const Stopwatch& s, i64 nowUtc);
+void swStart(Stopwatch& s, i64 nowUtc);
+void swStop(Stopwatch& s, i64 nowUtc);
+void swReset(Stopwatch& s);
+bool swLap(Stopwatch& s, i64 nowUtc);         // false when full
+i64 swLapTime(const Stopwatch& s, int i);     // length of lap i (0 first)
+
+// ------------------------------------------------------------------ bedtime
+struct Bedtime
+{
+    int hh, mm;             // bedtime
+    int days;
+    bool reminder;          // remind before bedtime
+    int beforeMin;          // 0, 15, 30, 60
+    int srvCount;
+    i32 srv[kMaxSrv];
+};
+int sleepMinutes(int bedH, int bedM, int wakeH, int wakeM);
+// the reminder's service entries (none when off or no days)
+int planBedtime(const Bedtime& b, i64 nowLocal, SrvEntry* out);
+// next bedtime after now (0 when no days chosen)
+i64 nextBedtime(const Bedtime& b, i64 nowLocal);
+
+// ------------------------------------------------------------------ the whole state
+struct ClockState
+{
+    int alarmCount;
+    Alarm alarms[kMaxAlarms];
+    int nextId;
+    int timerCount;
+    Timer timers[kMaxTimers];
+    Stopwatch sw;
+    int cityCount;
+    int cities[kMaxCities]; // indexes into the zones table
+    Bedtime bed;
+    bool h24;               // mirrors the phone's clock format (not saved)
+    bool vibrate;           // timers vibrate while they ring
+    int tab;                // last tab shown
+};
+
+void clockInit(ClockState& s);              // first run: a wake-up alarm at 6:00 every day, off
+Alarm* addAlarm(ClockState& s, int hh, int mm);
+void removeAlarm(ClockState& s, int id);
+Alarm* findAlarm(ClockState& s, int id);
+Alarm* wakeAlarm(ClockState& s);
+// display order of the other alarms: by time of day, then id; returns the count
+int otherAlarms(const ClockState& s, int* idxOut);
+// the soonest enabled alarm after now, 0 when none; idx of it in alarms (or -1)
+i64 nextAlarm(const ClockState& s, i64 nowLocal, int* idx);
+Timer* addTimer(ClockState& s, i64 ms);
+void removeTimer(ClockState& s, int id);
+Timer* findTimer(ClockState& s, int id);
+bool addCity(ClockState& s, int city);
+void removeCity(ClockState& s, int city);
+
+// save file: UTF-8 text, one item per line. load ignores lines it does not know,
+// and keeps clockInit values for what is missing.
+int saveState(const ClockState& s, char* out, int cap);    // bytes written, -1 when too small
+void loadState(ClockState& s, const char* text, int len);
+
+} // namespace gl
+#endif

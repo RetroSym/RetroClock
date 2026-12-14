@@ -1,0 +1,20 @@
+// RetroClock: app resources (caption and icon)
+NAME RCLK
+#include <eikon.rh>
+#include <eikon.rsg>
+#include <avkon.rh>
+#include <avkon.rsg>
+#include <appinfo.rh>
+
+RESOURCE RSS_SIGNATURE { }
+RESOURCE TBUF r_default_document_name { buf = ""; }
+
+RESOURCE EIK_APP_INFO
+    {
+    }
+
+RESOURCE LOCALISABLE_APP_INFO r_rc_localisable_app_info
+    {
+    short_caption = "Clock";
+    caption_and_icon = CAPTION_AND_ICON_INFO { caption = "RetroClock"; number_of_icons = 1; icon_file = "\\resource\\apps\\retroclock_aif.mif"; };
+    }

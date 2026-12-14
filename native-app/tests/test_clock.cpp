@@ -1,0 +1,295 @@
+// tests for core/clock: alarm plans for the phone's alarm service, following the phone
+// when an alarm goes, timers, stopwatch, bedtime and the save file.
+#include "check.h"
+#include "../core/clock.h"
+#include "../core/ctime.h"
+#include "../core/zones.h"
+using namespace gl;
+
+static i64 at(int y, int mo, int d, int h, int mi) { return secsFromCivil(y, mo, d, h, mi, 0); }
+
+struct Srv { i32 ids[16]; int n; };
+static bool has(void* ctx, i32 id)
+{
+    Srv* s = (Srv*)ctx;
+    for (int i = 0; i < s->n; i++) if (s->ids[i] == id) return true;
+    return false;
+}
+
+static ClockState g_s, g_t;     // big, keep off the stack
+
+int main()
+{
+    i64 now = at(2026, 12, 15, 0, 27);      // Tuesday
+    ClockState& s = g_s;
+    clockInit(s);
+    CHECK_INT(s.alarmCount, 1);
+    Alarm* w = wakeAlarm(s);
+    CHECK(w != 0);
+    CHECK_INT(w->hh, 6); CHECK_INT(w->days, kEveryDay); CHECK(!w->on);
+
+    // ---- plans
+    SrvEntry e[kMaxSrv];
+    CHECK_INT(planAlarm(*w, now, e), 0);         // off
+    w->on = true;
+    CHECK_INT(planAlarm(*w, now, e), 1);
+    CHECK_INT(e[0].repeat, kRepeatDaily);
+    CHECK_INT(e[0].dueLocal, at(2026, 12, 15, 6, 0));
+    Alarm* a = addAlarm(s, 8, 30);
+    a->days = kWeekdays; a->on = true;
+    CHECK_INT(planAlarm(*a, now, e), 5);
+    CHECK_INT(e[0].repeat, kRepeatWeekly);
+    CHECK_INT(e[0].dueLocal, at(2026, 12, 21, 8, 30));   // Monday
+    CHECK_INT(e[1].dueLocal, at(2026, 12, 15, 8, 30));   // Tuesday, today
+    CHECK_INT(e[4].dueLocal, at(2026, 12, 18, 8, 30));   // Friday
+    Alarm* o = addAlarm(s, 16, 0);
+    o->on = true;
+    CHECK_INT(planAlarm(*o, now, e), 1);
+    CHECK_INT(e[0].repeat, kRepeatOnce);
+    CHECK_INT(e[0].dueLocal, at(2026, 12, 15, 16, 0));
+    Alarm* we = addAlarm(s, 9, 0);
+    we->days = kWeekend;
+    int ids3 = o->id;
+
+    // ---- order and next alarm
+    int idx[kMaxAlarms];
+    int n = otherAlarms(s, idx);
+    CHECK_INT(n, 3);
+    CHECK_INT(s.alarms[idx[0]].hh, 8);
+    CHECK_INT(s.alarms[idx[1]].hh, 9);
+    CHECK_INT(s.alarms[idx[2]].hh, 16);
+    int ni;
+    CHECK_INT(nextAlarm(s, now, &ni), at(2026, 12, 15, 6, 0));
+    CHECK(s.alarms[ni].wake);
+    w->on = false;
+    CHECK_INT(nextAlarm(s, now, &ni), at(2026, 12, 15, 8, 30));
+    a->on = false; o->on = false;
+    CHECK_INT(nextAlarm(s, now, &ni), 0);
+    CHECK_INT(ni, -1);
+    o->on = true;
+
+    // ---- the phone's Clock app deleted or switched off one of our entries
+    Srv srv; srv.n = 0;
+    a->on = true; a->srvCount = 5;
+    for (int i = 0; i < 5; i++) { a->srv[i] = 100 + i; srv.ids[srv.n++] = 100 + i; }
+    CHECK(!reconcileAlarm(*a, has, &srv));
+    CHECK(a->on);
+    srv.ids[2] = 999;
+    CHECK(reconcileAlarm(*a, has, &srv));
+    CHECK(!a->on);
+    CHECK_INT(a->srvCount, 5);                  // kept so the rest can be deleted
+    CHECK(!reconcileAlarm(*a, has, &srv));      // already off
+    o->srvCount = 0;
+    CHECK(reconcileAlarm(*o, has, &srv));       // on but never handed to the phone: off
+    o->on = true;
+
+    // ---- remove keeps the others
+    removeAlarm(s, ids3);
+    CHECK(findAlarm(s, ids3) == 0);
+    CHECK_INT(s.alarmCount, 3);
+    CHECK(wakeAlarm(s) == w || wakeAlarm(s)->wake);
+    removeAlarm(s, 12345);
+    CHECK_INT(s.alarmCount, 3);
+
+    // ---- timers
+    i64 t0 = 1765000000000LL;
+    Timer* t = addTimer(s, 45000);
+    CHECK(t != 0);
+    CHECK(addTimer(s, 0) == 0);
+    CHECK_INT(timerLeft(*t, t0), 45000);
+    CHECK(timerProgress(*t, t0) == 1.0f);
+    timerStart(*t, t0);
+    CHECK_INT(t->state, kTimerRunning);
+    CHECK_INT(timerLeft(*t, t0 + 10000), 35000);
+    CHECK(!timerRinging(*t, t0 + 44999));
+    CHECK(timerRinging(*t, t0 + 45000));
+    CHECK_INT(timerLeft(*t, t0 + 50000), -5000);
+    CHECK(timerProgress(*t, t0 + 50000) == 0.0f);
+    timerPause(*t, t0 + 15000);
+    CHECK_INT(t->state, kTimerPaused);
+    CHECK_INT(timerLeft(*t, t0 + 99999), 30000);
+    timerStart(*t, t0 + 20000);
+    CHECK_INT(t->endUtc, t0 + 50000);
+    timerAddMinute(*t, t0 + 20000);
+    CHECK_INT(t->endUtc, t0 + 110000);
+    CHECK_INT(t->totalMs, 105000);
+    // ringing: +1:00 restarts it with a minute
+    timerAddMinute(*t, t0 + 120000);
+    CHECK_INT(t->endUtc, t0 + 180000);
+    CHECK_INT(t->totalMs, 60000);
+    CHECK(!timerRinging(*t, t0 + 120000));
+    // stopping a ringing timer resets it
+    timerPause(*t, t0 + 200000);
+    CHECK_INT(t->state, kTimerReady);
+    CHECK_INT(t->leftMs, 60000);
+    timerStart(*t, t0);
+    timerReset(*t);
+    CHECK_INT(t->state, kTimerReady);
+    CHECK_INT(timerLeft(*t, t0), 60000);
+    timerAddMinute(*t, t0);
+    CHECK_INT(timerLeft(*t, t0), 120000);
+
+    // the phone's backup ring: first whole minute at least a second after the end
+    Timer bt; memset(&bt, 0, sizeof(bt));
+    bt.endUtc = 1765000020000LL;        // :20 s into a minute? 1765000020 = ...
+    i64 due = timerBackupDue(bt);
+    CHECK_INT(due % 60, 0);
+    CHECK(due * 1000 >= bt.endUtc + 1000);
+    CHECK(due * 1000 < bt.endUtc + 1000 + 60000);
+    bt.endUtc = 1765000019000LL;        // exactly 1 s before a whole minute (1765000020 % 60 == 0)
+    CHECK_INT(1765000020LL % 60, 0);
+    CHECK_INT(timerBackupDue(bt), 1765000020LL);
+    bt.endUtc = 1765000019001LL;
+    CHECK_INT(timerBackupDue(bt), 1765000080LL);
+
+    for (int i = s.timerCount; i < kMaxTimers; i++) CHECK(addTimer(s, 1000) != 0);
+    CHECK(addTimer(s, 1000) == 0);
+    int tid = s.timers[3].id;
+    removeTimer(s, tid);
+    CHECK(findTimer(s, tid) == 0);
+    CHECK_INT(s.timerCount, kMaxTimers - 1);
+
+    // ---- stopwatch
+    Stopwatch& sw = s.sw;
+    CHECK_INT(swElapsed(sw, t0), 0);
+    swStart(sw, t0);
+    CHECK_INT(swElapsed(sw, t0 + 4090), 4090);
+    CHECK(swLap(sw, t0 + 4090));
+    CHECK(swLap(sw, t0 + 10000));
+    swStop(sw, t0 + 12000);
+    CHECK_INT(swElapsed(sw, t0 + 99999), 12000);
+    swStart(sw, t0 + 20000);
+    CHECK_INT(swElapsed(sw, t0 + 21000), 13000);
+    CHECK_INT(swElapsed(sw, t0 + 19000), 12000);     // clock went back: never less
+    CHECK_INT(swLapTime(sw, 0), 4090);
+    CHECK_INT(swLapTime(sw, 1), 5910);
+    CHECK_INT(swLapTime(sw, 5), 0);
+
+    // ---- bedtime
+    CHECK_INT(sleepMinutes(23, 0, 6, 0), 420);
+    CHECK_INT(sleepMinutes(22, 30, 6, 0), 450);
+    CHECK_INT(sleepMinutes(1, 0, 9, 0), 480);
+    CHECK_INT(sleepMinutes(6, 0, 6, 0), 1440);
+    Bedtime& bd = s.bed;
+    CHECK_INT(bd.hh, 23);
+    CHECK_INT(planBedtime(bd, now, e), 0);           // reminder off
+    bd.reminder = true;
+    CHECK_INT(planBedtime(bd, now, e), 1);
+    CHECK_INT(e[0].repeat, kRepeatDaily);
+    CHECK_INT(e[0].dueLocal, at(2026, 12, 15, 23, 0));
+    bd.beforeMin = 30;
+    planBedtime(bd, now, e);
+    CHECK_INT(e[0].dueLocal, at(2026, 12, 15, 22, 30));
+    // 00:15 bedtime on Mondays, reminded 30 min before: Sundays 23:45
+    bd.hh = 0; bd.mm = 15; bd.days = kMon;
+    CHECK_INT(planBedtime(bd, now, e), 1);
+    CHECK_INT(e[0].repeat, kRepeatWeekly);
+    CHECK_INT(e[0].dueLocal, at(2026, 12, 20, 23, 45));
+    CHECK_INT(nextBedtime(bd, now), at(2026, 12, 21, 0, 15));
+    bd.days = 0;
+    CHECK_INT(nextBedtime(bd, now), 0);
+    CHECK_INT(planBedtime(bd, now, e), 0);
+    bd.hh = 23; bd.mm = 0; bd.days = kEveryDay; bd.srvCount = 1; bd.srv[0] = 77;
+
+    // ---- cities
+    int syd = findCity("Sydney, NSW, Australia"), kol = findCity("Kolkata, India");
+    CHECK(addCity(s, syd));
+    CHECK(addCity(s, kol));
+    CHECK(addCity(s, syd));
+    CHECK_INT(s.cityCount, 2);
+    removeCity(s, syd);
+    CHECK_INT(s.cityCount, 1);
+    addCity(s, syd);
+
+    // ---- save and load
+    s.h24 = true;
+    s.tab = 3;
+    w->on = true;
+    strcpy(w->label, "Gym\nday, early");
+    w->srvCount = 1; w->srv[0] = 55;
+    strcpy(s.timers[0].label, "Tea");
+    static char buf[16384];
+    int len = saveState(s, buf, sizeof(buf));
+    CHECK(len > 0);
+    CHECK(strstr(buf, "Gym day, early") != 0);      // line break gone
+    ClockState& r = g_t;
+    clockInit(r);
+    loadState(r, buf, len);
+    CHECK(r.h24);
+    CHECK_INT(r.tab, 3);
+    CHECK_INT(r.alarmCount, s.alarmCount);
+    for (int i = 0; i < s.alarmCount; i++)
+    {
+        const Alarm& x = s.alarms[i];
+        const Alarm* y = findAlarm(r, x.id);
+        CHECK(y != 0);
+        if (!y) continue;
+        CHECK_INT(y->hh, x.hh); CHECK_INT(y->mm, x.mm); CHECK_INT(y->days, x.days);
+        CHECK_INT(y->on, x.on); CHECK_INT(y->wake, x.wake); CHECK_INT(y->srvCount, x.srvCount);
+        for (int j = 0; j < x.srvCount; j++) CHECK_INT(y->srv[j], x.srv[j]);
+    }
+    CHECK_STR(wakeAlarm(r)->label, "Gym day, early");
+    CHECK_INT(r.timerCount, s.timerCount);
+    CHECK_INT(r.timers[0].totalMs, s.timers[0].totalMs);
+    CHECK_STR(r.timers[0].label, "Tea");
+    CHECK_INT(r.sw.running, s.sw.running);
+    CHECK_INT(r.sw.startUtc, s.sw.startUtc);
+    CHECK_INT(r.sw.accMs, s.sw.accMs);
+    CHECK_INT(r.sw.laps, 2);
+    CHECK_INT(r.sw.lapTotal[1], 10000);
+    CHECK_INT(r.cityCount, 2);
+    CHECK_INT(r.cities[0], kol);
+    CHECK_INT(r.cities[1], syd);
+    CHECK_INT(r.bed.reminder, 1);
+    CHECK_INT(r.bed.beforeMin, 30);
+    CHECK_INT(r.bed.srvCount, 1);
+    CHECK_INT(r.bed.srv[0], 77);
+    // new ids do not clash with loaded ones
+    Alarm* na = addAlarm(r, 1, 1);
+    for (int i = 0; i < r.alarmCount - 1; i++) CHECK(r.alarms[i].id != na->id);
+    Timer* nt = addTimer(r, 1000);
+    CHECK(nt == 0 || findTimer(r, nt->id) == nt);
+    // saving again gives the same text (with the new alarm and timer removed)
+    removeAlarm(r, na->id);
+    if (nt) removeTimer(r, nt->id);
+    static char buf2[16384];
+    int len2 = saveState(r, buf2, sizeof(buf2));
+    CHECK_INT(len2, len);
+    CHECK(memcmp(buf, buf2, len) == 0);
+
+    // too small a buffer says so
+    char small[32];
+    CHECK_INT(saveState(s, small, sizeof(small)), -1);
+    CHECK(strlen(small) < sizeof(small));
+
+    // junk and an empty file keep the defaults; CRLF is fine
+    clockInit(r);
+    const char* junk = "garbage\nalarm=\nalarm=x,y\ntimer=1,-5\ncity=Atlantis, Sea\r\nh24=1\r\nbed=99,99,255,1,500,\n";
+    loadState(r, junk, (int)strlen(junk));
+    CHECK(r.h24);
+    CHECK_INT(r.alarmCount, 0);                 // the file had an alarm list: it replaces the default
+    CHECK_INT(r.timerCount, 0);
+    CHECK_INT(r.cityCount, 0);
+    CHECK_INT(r.bed.hh, 23); CHECK_INT(r.bed.mm, 59); CHECK_INT(r.bed.days, kEveryDay); CHECK_INT(r.bed.beforeMin, 120);
+    clockInit(r);
+    loadState(r, "", 0);
+    CHECK_INT(r.alarmCount, 1);
+    // two wake alarms in a file: only the first stays the wake-up alarm
+    clockInit(r);
+    const char* two = "alarm=1,6,0,127,1,1,,\nalarm=2,7,0,127,1,1,,\n";
+    loadState(r, two, (int)strlen(two));
+    CHECK_INT(r.alarmCount, 2);
+    CHECK(r.alarms[0].wake);
+    CHECK(!r.alarms[1].wake);
+    // a long UTF-8 label is cut on a character boundary
+    clockInit(r);
+    char lab[200];
+    strcpy(lab, "alarm=1,6,0,0,0,0,,");
+    for (int i = 0; i < 40; i++) strcat(lab, "\xC3\xA9");     // é
+    strcat(lab, "\n");
+    loadState(r, lab, (int)strlen(lab));
+    CHECK_INT((int)strlen(r.alarms[0].label) % 2, 0);
+    CHECK((int)strlen(r.alarms[0].label) <= kLabelCap - 1);
+
+    TEST_DONE("clock");
+}
