@@ -5,6 +5,7 @@
 #include <eikenv.h>
 #include <eikappui.h>
 #include <apgtask.h>
+#include <aknappui.h>   // AknDef.h: KEikDynamicLayoutVariantSwitch
 #include "clockview.h"
 #include "bmputil.h"
 #include "screens.h"
@@ -68,7 +69,7 @@ static const char* const KRows[2][3] =
     { "1234567890", "-/:;()&@'", ".,?!#+=" }
     };
 
-TInt TKeyboard::KeyAt(const TPoint& aPt, const TRect& aBox, TRect& aKey) const
+TInt TClockKeyboard::KeyAt(const TPoint& aPt, const TRect& aBox, TRect& aKey) const
     {
     if (!aBox.Contains(aPt)) return 0;
     TInt rowH = aBox.Height() / 4;
@@ -103,7 +104,7 @@ TInt TKeyboard::KeyAt(const TPoint& aPt, const TRect& aBox, TRect& aKey) const
     return ' ';
     }
 
-void TKeyboard::Draw(TUiPainter& aP, const TRect& aBox)
+void TClockKeyboard::Draw(TUiPainter& aP, const TRect& aBox)
     {
     aP.Rect(aBox.iTl.iX, aBox.iTl.iY, aBox.iBr.iX, aBox.iBr.iY, KUiBar);
     TInt rowH = aBox.Height() / 4;
@@ -150,7 +151,7 @@ void TKeyboard::Draw(TUiPainter& aP, const TRect& aBox)
         }
     }
 
-TInt TKeyboard::Touch(TInt aType, const TPoint& aPt, const TRect& aBox)
+TInt TClockKeyboard::Touch(TInt aType, const TPoint& aPt, const TRect& aBox)
     {
     TRect k;
     TInt key = KeyAt(aPt, aBox, k);

@@ -145,7 +145,7 @@ private:
     TBuf<40> iText;
     TRect iArea;
     TField iField;
-    TKeyboard iKbd;
+    TClockKeyboard iKbd;
     };
 
 // ------------------------------------------------------------------ city search
@@ -172,7 +172,7 @@ private:
     TInt iFound[300];
     TInt iCount;
     TBool iKbdOn;
-    TKeyboard iKbd;
+    TClockKeyboard iKbd;
     TField iField;
     TScroller iScroll;
     TRect iArea;

@@ -62,10 +62,10 @@ protected:
     };
 
 // on-screen QWERTY keyboard (labels, city search)
-class TKeyboard
+class TClockKeyboard
     {
 public:
-    TKeyboard() : iShift(EFalse), iNum(EFalse), iPressed(-1) {}
+    TClockKeyboard() : iShift(EFalse), iNum(EFalse), iPressed(-1) {}
     TInt Height(TInt aW) const { return aW * 230 / 360; }
     void Draw(TUiPainter& aP, const TRect& aBox);
     // returns the key under aPt: a character, 8 backspace, 13 done, 0 none (shift / layout

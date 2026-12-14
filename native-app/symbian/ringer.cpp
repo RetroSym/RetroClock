@@ -1,5 +1,6 @@
 // ringer: see ringer.h
 #include <hwrmvibra.h>
+#include <mda/common/resource.h>   // KMdaRepeatForever
 #include "ringer.h"
 #include "ui_log.h"
 #include "../core/chime.h"
