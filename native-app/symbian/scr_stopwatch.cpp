@@ -1,5 +1,5 @@
-// Stopwatch tab: the time inside a ring (a dot goes round once a minute), the laps under
-// it (newest first, scrolls), and Start / Stop / Lap / Reset.
+// Stopwatch tab: the time, the laps under it (cards, scroll), and Start / Stop, Reset
+// and Lap as wide buttons.
 #include <e32math.h>
 #include "screens.h"
 #include "../core/ctime.h"
@@ -8,7 +8,7 @@ using namespace gl;
 
 namespace {
 
-enum { KBtnNone = 0, KBtnMain, KBtnSide };
+enum { KBtnNone = 0, KBtnMain, KBtnReset, KBtnLap };
 
 class CStopwatch : public CScreen
     {
@@ -20,8 +20,9 @@ public:
     TBool Live() const { return iView.S().sw.running; }
     TBool Animate(TInt64 aNow) { return iLaps.Step(aNow); }
 private:
-    void Layout(const TRect& aArea, TPoint& aCentre, TInt& aR, TRect& aLaps, TRect& aMain, TRect& aSide) const;
+    void Layout(const TRect& aArea, TRect& aLaps, TRect& aMain, TRect& aReset, TRect& aLap) const;
     TInt Button(const TPoint& aPt) const;
+    TBool Started() const { const Stopwatch& s = iView.S().sw; return s.running || s.accMs > 0; }
     TRect iArea;
     TInt iDown;
     TScroller iLaps;
@@ -29,28 +30,21 @@ private:
     TPoint iDownPt;
     };
 
-void CStopwatch::Layout(const TRect& aArea, TPoint& aCentre, TInt& aR, TRect& aLaps, TRect& aMain, TRect& aSide) const
+// big time on top, laps as small cards under it, then three wide buttons stacked at the
+// bottom (Start / Stop, Reset, Lap), like the phone's own clock app
+void CStopwatch::Layout(const TRect& aArea, TRect& aLaps, TRect& aMain, TRect& aReset, TRect& aLap) const
     {
     CClockView& v = iView;
     TInt w = aArea.Width();
-    TBool laps = v.S().sw.laps > 0;
-    aR = laps ? v.U(96) : v.U(128);
-    aCentre = TPoint(w / 2, aArea.iTl.iY + (laps ? v.U(112) : v.U(170)));
-    TInt by = aArea.iBr.iY - v.U(84);
-    aLaps.SetRect(v.U(12), aCentre.iY + aR + v.U(16), w - v.U(12), by - v.U(10));
-    const Stopwatch& s = v.S().sw;
-    TBool started = s.running || s.accMs > 0;
-    if (!started)
-        {
-        aMain.SetRect(w / 2 - v.U(84), by, w / 2 + v.U(84), by + v.U(60));
-        aSide = TRect();
-        }
-    else
-        {
-        // side button (Lap / Reset) on the left, the main one (Stop / Start) on the right
-        aSide.SetRect(v.U(24), by, w / 2 - v.U(8), by + v.U(60));
-        aMain.SetRect(w / 2 + v.U(8), by, w - v.U(24), by + v.U(60));
-        }
+    TInt x1 = v.U(16), x2 = w - v.U(16);
+    TInt y = aArea.iBr.iY - v.U(12);
+    aLap.SetRect(x1, y - v.U(56), x2, y);
+    y -= v.U(56) + v.U(8);
+    aReset.SetRect(x1, y - v.U(56), x2, y);
+    y -= v.U(56) + v.U(8);
+    aMain.SetRect(x1, y - v.U(76), x2, y);
+    if (!Started()) { aReset = TRect(); aLap = TRect(); }
+    aLaps.SetRect(x1, aArea.iTl.iY + v.U(104), x2, aMain.iTl.iY - v.U(8));
     }
 
 void CStopwatch::Draw(TUiPainter& aP, const TRect& aArea)
@@ -60,77 +54,70 @@ void CStopwatch::Draw(TUiPainter& aP, const TRect& aArea)
     Stopwatch& s = v.S().sw;
     TInt64 now = v.Clock().NowUtcMs();
     i64 el = swElapsed(s, now);
-    TPoint c;
-    TInt r;
-    TRect lapBox, mainB, sideB;
-    Layout(aArea, c, r, lapBox, mainB, sideB);
-    // ring with a dot going round once a minute
-    TInt rw = v.U(4);
-    aP.Ring(c.iX, c.iY, r + rw / 2, KUiCard2, rw);
-    if (el > 0)
-        {
-        TInt pm = (TInt)((el % 60000) / 60);
-        TReal a = (TReal)pm * 2 * 3.14159265358979 / 1000.0, sn = 0, cs = 0;
-        Math::Sin(sn, a);
-        Math::Cos(cs, a);
-        aP.Circle(c.iX + (TInt)(r * sn), c.iY - (TInt)(r * cs), v.U(7), KUiRing);
-        }
+    TRect lapBox, mainB, resetB, lapB;
+    Layout(aArea, lapBox, mainB, resetB, lapB);
+    TInt w = aArea.Width();
+    // the time: as big as fits the width
     char b[24];
     Text t(b, sizeof(b));
     fmtStopwatch(el, t);
-    TInt dh = r * 2 * 34 / 256;
-    if (t.len() > 8) dh = dh * 8 / 10;
+    TInt dh = v.U(58);
+    TInt maxW = w - v.U(40);
     TInt tw = TUiPainter::DigitsWidth(b, dh);
-    aP.Digits(c.iX - tw / 2, c.iY - dh / 2, b, dh, kVfThin, KUiFg);
-    // laps, newest first
+    if (tw > maxW) { dh = dh * maxW / tw; tw = TUiPainter::DigitsWidth(b, dh); }
+    aP.Digits((w - tw) / 2, aArea.iTl.iY + v.U(24) + (v.U(58) - dh) / 2, b, dh, kVfRegular, Started() ? KUiFg : KUiSub);
+    // laps: cards of three lines (number, lap time, total), oldest first, three a row
     if (s.laps)
         {
-        TInt rh = v.U(44);
-        iLaps.SetMax(s.laps * rh - lapBox.Height());
+        TInt gap = v.U(10);
+        TInt cw = (lapBox.Width() - 2 * gap) / 3, ch = v.U(76);
+        TInt rows = (s.laps + 2) / 3;
+        iLaps.SetMax(rows * (ch + gap) - gap - lapBox.Height());
         aP.SetClip(lapBox);
-        TInt y = lapBox.iTl.iY - iLaps.Pos();
-        for (TInt i = s.laps - 1; i >= 0; i--, y += rh)
+        TInt lh = v.U(13);
+        for (TInt i = 0; i < s.laps; i++)
             {
-            if (y + rh < lapBox.iTl.iY || y > lapBox.iBr.iY) continue;
-            aP.RRect(lapBox.iTl.iX, y + v.U(3), lapBox.iBr.iX, y + rh - v.U(3), v.U(19), KUiCard);
+            TInt x = lapBox.iTl.iX + (i % 3) * (cw + gap);
+            TInt y = lapBox.iTl.iY - iLaps.Pos() + (i / 3) * (ch + gap);
+            if (y + ch < lapBox.iTl.iY || y > lapBox.iBr.iY) continue;
+            aP.RFrame(x, y, x + cw, y + ch, v.U(16), KUiLine, v.U(1));
+            TInt cx = x + cw / 2;
             char nb[8];
             Text nt(nb, sizeof(nb));
             nt.num(i + 1, 2);
-            TInt lh = v.U(16);
-            aP.Digits(lapBox.iTl.iX + v.U(18), y + (rh - lh) / 2, nb, lh, kVfRegular, KUiSub);
+            TInt lw = TUiPainter::DigitsWidth(nb, lh);
+            aP.Digits(cx - lw / 2, y + v.U(12), nb, lh, kVfRegular, KUiSub);
             Text lt(b, sizeof(b));
             fmtStopwatch(swLapTime(s, i), lt);
-            TInt lw = TUiPainter::DigitsWidth(b, lh);
-            aP.Digits(lapBox.Center().iX - lw / 2 + v.U(8), y + (rh - lh) / 2, b, lh, kVfRegular, KUiFg);
+            lw = TUiPainter::DigitsWidth(b, lh);
+            aP.Digits(cx - lw / 2, y + v.U(32), b, lh, kVfRegular, KUiFg);
             Text tot(b, sizeof(b));
             fmtStopwatch(s.lapTotal[i], tot);
             lw = TUiPainter::DigitsWidth(b, lh);
-            aP.Digits(lapBox.iBr.iX - v.U(18) - lw, y + (rh - lh) / 2, b, lh, kVfRegular, KUiSub);
+            aP.Digits(cx - lw / 2, y + v.U(52), b, lh, kVfRegular, KUiSub);
             }
         aP.NoClip();
         }
     // buttons
-    TBool started = s.running || s.accMs > 0;
+    TInt fs = v.U(19);
     if (s.running)
-        {
-        v.DrawPill(aP, mainB, _L("Stop"), iDown == KBtnMain ? UiBlend(KUiStop, 0xFFFFFF, 200) : KUiStop, KUiOnStop, v.U(17));
-        v.DrawPill(aP, sideB, _L("Lap"), iDown == KBtnSide ? KUiLine : KUiCard2, KUiFg, v.U(17));
-        }
+        v.DrawPill(aP, mainB, _L("Stop"), iDown == KBtnMain ? UiBlend(KUiStop, 0xFFFFFF, 200) : KUiStop, KUiOnStop, fs);
     else
+        v.DrawPill(aP, mainB, _L("Start"), iDown == KBtnMain ? UiBlend(KUiAcc, 0xFFFFFF, 250) : KUiAcc, KUiOnAcc, fs);
+    if (Started())
         {
-        v.DrawPill(aP, mainB, _L("Start"), iDown == KBtnMain ? UiBlend(KUiAcc, 0xFFFFFF, 250) : KUiAcc, KUiOnAcc, v.U(17));
-        if (started) v.DrawPill(aP, sideB, _L("Reset"), iDown == KBtnSide ? KUiLine : KUiCard2, KUiFg, v.U(17));
+        v.DrawPill(aP, resetB, _L("Reset"), iDown == KBtnReset ? KUiLine : KUiCard2, KUiFg, fs);
+        v.DrawPill(aP, lapB, _L("Lap"), iDown == KBtnLap ? KUiLine : KUiCard2, s.running ? KUiFg : KUiDim, fs);
         }
     }
 
 TInt CStopwatch::Button(const TPoint& aPt) const
     {
-    TPoint c;
-    TInt r;
-    TRect lapBox, mainB, sideB;
-    Layout(iArea, c, r, lapBox, mainB, sideB);
+    TRect lapBox, mainB, resetB, lapB;
+    Layout(iArea, lapBox, mainB, resetB, lapB);
     if (mainB.Contains(aPt)) return KBtnMain;
-    if (!sideB.IsEmpty() && sideB.Contains(aPt)) return KBtnSide;
+    if (!resetB.IsEmpty() && resetB.Contains(aPt)) return KBtnReset;
+    if (!lapB.IsEmpty() && lapB.Contains(aPt) && iView.S().sw.running) return KBtnLap;
     return KBtnNone;
     }
 
@@ -161,12 +148,12 @@ void CStopwatch::Touch(TInt aType, const TPoint& aPt, TInt64 aT)
                 if (s.running) swStop(s, now);
                 else swStart(s, now);
                 }
-            else if (s.running)
+            else if (b == KBtnLap)
                 {
                 if (!swLap(s, now)) iView.Toast(_L("No room for more laps"));
-                iLaps.SetPos(0);
+                iLaps.SetPos(iLaps.Max() + 10000);      // the new lap is last
                 }
-            else swReset(s);
+            else { swReset(s); iLaps.SetPos(0); }
             iView.Clock().Save();
             }
         iDown = KBtnNone;

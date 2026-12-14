@@ -21,8 +21,8 @@ protected:
     void DrawList(TUiPainter& aP, TInt aW, TInt aTop, const TRect& aArea);
     void Tap(const TPoint& aPt);
 private:
-    TInt HeadH() const { return iView.U(170); }
-    TInt RowH() const { return iView.U(84); }
+    TInt HeadH() const { return iView.U(158); }
+    TInt RowH() const { return iView.U(80); }
     TInt iMenuCity;
     };
 
@@ -39,29 +39,33 @@ void CWorld::DrawList(TUiPainter& aP, TInt aW, TInt aTop, const TRect& /*aArea*/
     TInt64 utc = v.Clock().NowUtcMs() / 1000;
     Civil c;
     civilFromSecs(local, c);
-    // the time here
-    TInt x = v.U(24);
-    v.DrawTime(aP, x, aTop + v.U(20), c.h, c.mi, v.U(72), kVfThin, KUiFg, v.U(26));
+    // the time here, centred, then the date on the left and the next alarm on the right
+    TInt th = v.U(64), ap = v.U(24);
+    TInt tw0 = v.TimeWidth(aP, c.h, c.mi, th, ap);
+    v.DrawTime(aP, (aW - tw0) / 2, aTop + v.U(22), c.h, c.mi, th, kVfRegular, KUiFg, ap);
+    TInt x = v.U(20);
+    TInt ry = aTop + v.U(112);
     char b[64];
     Text t(b, sizeof(b));
     fmtDate(c, t);
     TBuf<64> line;
     Utf8(b, line);
-    aP.Text(x, aTop + v.U(108), line, KUiSub, v.U(16));
+    aP.Text(x, ry, line, KUiFg, v.U(15));
     i64 next = nextAlarm(s, local, NULL);
     if (next)
         {
         t.clear();
         fmtNextAlarm(next, s.h24, t);
         Utf8(b, line);
-        aP.Icon(EIcAlarm, x + v.U(9), aTop + v.U(146), v.U(16), KUiSub);
-        aP.Text(x + v.U(24), aTop + v.U(136), line, KUiSub, v.U(15));
+        TInt lw = aP.Width(line, v.U(15));
+        aP.Text(aW - x - lw, ry, line, KUiFg, v.U(15));
+        aP.Icon(EIcAlarm, aW - x - lw - v.U(14), ry + v.U(9), v.U(17), KUiFg);
         }
     TInt y = aTop + HeadH();
-    aP.Rect(v.U(16), y - v.U(8), aW - v.U(16), y - v.U(7), KUiLine);
+    aP.Rect(v.U(20), y - v.U(10), aW - v.U(20), y - v.U(9), KUiLine);
     if (!s.cityCount)
         {
-        aP.TextCentre(aW / 2, y + v.U(30), _L("No locations"), KUiDim, v.U(16));
+        aP.TextCentre(aW / 2, y + v.U(90), _L("No locations"), KUiFg, v.U(22));
         return;
         }
     TInt64 localDay = floorDiv(local, 86400);
@@ -77,13 +81,15 @@ void CWorld::DrawList(TUiPainter& aP, TInt aW, TInt aTop, const TRect& /*aArea*/
         Utf8(ct.name, name);
         Civil cc;
         civilFromSecs(wall, cc);
-        TInt tw = v.TimeWidth(aP, cc.h, cc.mi, v.U(34), v.U(16));
-        aP.TextFit(v.U(24), y + v.U(16), name, KUiFg, v.U(19), aW - v.U(48) - tw - v.U(12));
+        TInt tw = v.TimeWidth(aP, cc.h, cc.mi, v.U(32), v.U(15));
+        TInt nw = aW - v.U(40) - tw - v.U(12);
+        aP.TextFit(v.U(20), y + v.U(16), name, KUiFg, v.U(18), nw);
         t.clear();
         fmtOffset(diff, day, t);
         Utf8(b, line);
-        aP.TextFit(v.U(24), y + v.U(46), line, KUiSub, v.U(14), aW - v.U(48) - tw - v.U(12));
-        v.DrawTime(aP, aW - v.U(24) - tw, y + v.U(24), cc.h, cc.mi, v.U(34), kVfLight, KUiFg, v.U(16));
+        // the offset may take two lines rather than being cut short
+        aP.Wrap(line, v.U(20), y + v.U(42), nw, v.U(13), KUiSub, 2, EFalse, 0, ETrue);
+        v.DrawTime(aP, aW - v.U(20) - tw, y + (RowH() - v.U(32)) / 2, cc.h, cc.mi, v.U(32), kVfLight, KUiFg, v.U(15));
         y += RowH();
         }
     }

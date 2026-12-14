@@ -41,8 +41,8 @@ void CBedtime::Row(TUiPainter* aP, TInt aW, TInt y, const TDesC& aTitle, const T
     {
     if (!aP) return;
     CClockView& v = iView;
-    aP->TextFit(v.U(24), y + v.U(12), aTitle, KUiFg, v.U(16), aW - v.U(110));
-    aP->TextFit(v.U(24), y + v.U(36), aSub, KUiSub, v.U(13), aW - v.U(110));
+    aP->TextFit(v.U(24), y + v.U(12), aTitle, KUiFg, v.U(17), aW - v.U(110));
+    aP->TextFit(v.U(24), y + v.U(37), aSub, KUiSub, v.U(14), aW - v.U(110));
     v.DrawToggle(*aP, aW - v.U(24) - v.U(52), y + v.U(16), aOn);
     }
 
@@ -163,7 +163,7 @@ TInt CBedtime::Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, TI
     }
     if (aP)
         aP->Wrap(_L("The reminder and the wake-up alarm ring through the phone's own alarms, also when this app is closed."),
-                 v.U(24), y + v.U(12), aW - v.U(48), v.U(13), KUiDim, 4, EFalse, 0, ETrue);
+                 v.U(24), y + v.U(12), aW - v.U(48), v.U(14), KUiDim, 4, EFalse, 0, ETrue);
     y += v.U(90);
     if (aHit) aArg = (hit << 8) | (aArg & 0xFF);
     return y - aTop;

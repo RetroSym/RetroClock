@@ -32,22 +32,22 @@ void CSettings::Draw(TUiPainter& aP, const TRect& aArea)
     CClockView& v = iView;
     TInt w = aArea.Width();
     TInt y = aArea.iTl.iY + v.U(8);
-    aP.Text(v.U(24), y + v.U(12), _L("Vibrate timers"), KUiFg, v.U(16));
-    aP.Text(v.U(24), y + v.U(36), _L("When a timer rings"), KUiSub, v.U(13));
+    aP.Text(v.U(24), y + v.U(12), _L("Vibrate timers"), KUiFg, v.U(17));
+    aP.Text(v.U(24), y + v.U(38), _L("When a timer rings"), KUiSub, v.U(14));
     v.DrawToggle(aP, w - v.U(76), y + v.U(16), v.S().vibrate);
-    y += v.U(72);
-    aP.Text(v.U(24), y + v.U(12), _L("Clock format"), KUiFg, v.U(16));
-    aP.Text(v.U(24), y + v.U(36), v.S().h24 ? _L("24-hour, as set on the phone") : _L("12-hour, as set on the phone"), KUiSub, v.U(13));
-    y += v.U(72);
-    aP.Text(v.U(24), y + v.U(12), _L("Alarm sound, snooze and volume"), KUiFg, v.U(16));
+    y += v.U(76);
+    aP.Text(v.U(24), y + v.U(12), _L("Clock format"), KUiFg, v.U(17));
+    aP.Text(v.U(24), y + v.U(38), v.S().h24 ? _L("24-hour, as set on the phone") : _L("12-hour, as set on the phone"), KUiSub, v.U(14));
+    y += v.U(76);
+    aP.Text(v.U(24), y + v.U(12), _L("Alarm sound, snooze and volume"), KUiFg, v.U(17));
     y += v.U(38);
-    y += v.U(17) * aP.Wrap(_L("Alarms ring through the phone's own alarms, so their tone, snooze length and volume are set in the phone's Clock app."),
-                          v.U(24), y, w - v.U(48), v.U(13), KUiSub, 4, EFalse, v.U(17), ETrue);
+    y += v.U(20) * aP.Wrap(_L("Alarms ring through the phone's own alarms, so their tone, snooze length and volume are set in the phone's Clock app."),
+                          v.U(24), y, w - v.U(48), v.U(14), KUiSub, 4, EFalse, v.U(20), ETrue);
     y += v.U(24);
     if (!v.Clock().AlarmServiceOk())
         {
-        y += v.U(17) * aP.Wrap(_L("The phone's alarm service could not be reached, so alarms can't be set right now."),
-                              v.U(24), y, w - v.U(48), v.U(13), KUiErr, 3, EFalse, v.U(17), ETrue);
+        y += v.U(20) * aP.Wrap(_L("The phone's alarm service could not be reached, so alarms can't be set right now."),
+                              v.U(24), y, w - v.U(48), v.U(14), KUiErr, 3, EFalse, v.U(20), ETrue);
         y += v.U(24);
         }
     TBuf<40> about;
@@ -55,7 +55,7 @@ void CSettings::Draw(TUiPainter& aP, const TRect& aArea)
     TBuf<16> ver;
     Utf8(RC_VERSION, ver);
     about.Append(ver);
-    aP.Text(v.U(24), y, about, KUiDim, v.U(13));
+    aP.Text(v.U(24), y, about, KUiDim, v.U(14));
     }
 
 void CSettings::Touch(TInt aType, const TPoint& aPt, TInt64 /*aT*/)
@@ -211,7 +211,7 @@ void CCitySearch::Draw(TUiPainter& aP, const TRect& aArea)
         TBool added = EFalse;
         for (TInt k = 0; k < s.cityCount; k++) if (s.cities[k] == iFound[i]) added = ETrue;
         aP.TextFit(v.U(24), y + v.U(9), name, KUiFg, v.U(17), aArea.Width() - v.U(80));
-        aP.TextFit(v.U(24), y + v.U(33), region, KUiSub, v.U(13), aArea.Width() - v.U(80));
+        aP.TextFit(v.U(24), y + v.U(33), region, KUiSub, v.U(14), aArea.Width() - v.U(80));
         if (added) aP.Icon(EIcCheck, aArea.Width() - v.U(36), y + RowH() / 2, v.U(18), KUiAcc);
         }
     if (!iCount) aP.TextCentre(aArea.Width() / 2, lb.iTl.iY + v.U(24), _L("No matching cities"), KUiDim, v.U(15));

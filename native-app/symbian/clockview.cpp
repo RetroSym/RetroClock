@@ -309,14 +309,16 @@ void CClockView::Draw(const TRect& /*aRect*/) const
     }
 
 // ------------------------------------------------------------------ layout
-static TInt TopH(const CClockView& v) { return v.U(60); }
-static TInt TabH(const CClockView& v) { return v.U(76); }
+static TInt TopH(const CClockView& v) { return v.U(56); }
+static TInt TabH(const CClockView& v) { return v.U(72); }
 
 static TRect FabRect(const CClockView& v)
     {
-    TInt s = v.U(64);
-    TInt y2 = v.H() - TabH(v) - v.U(18);
-    return TRect(v.W() / 2 - s / 2, y2 - s, v.W() / 2 + s / 2, y2);
+    // bottom right, as on the phone's own clock app
+    TInt s = v.U(60);
+    TInt y2 = v.H() - TabH(v) - v.U(16);
+    TInt x2 = v.W() - v.U(16);
+    return TRect(x2 - s, y2 - s, x2, y2);
     }
 
 void CClockView::Render()
@@ -361,7 +363,7 @@ void CClockView::RenderTopBar(TUiPainter& aP, CScreen* aS)
         if (iTarget == EMenuBtn) aP.Circle(W() - U(30), h / 2, U(20), KUiCard2);
         aP.Icon(EIcMore, W() - U(30), h / 2, U(22), KUiFg);
         }
-    aP.TextFit(x, h / 2 - U(13), title, KUiFg, U(24), W() - x - U(60));
+    aP.TextFit(x, h / 2 - U(12), title, KUiFg, U(21), W() - x - U(60));
     }
 
 static const TInt KTabIcons[ETabCount] = { EIcAlarm, EIcGlobe, EIcHourglass, EIcStopwatch, EIcBed };
@@ -377,27 +379,28 @@ void CClockView::RenderTabs(TUiPainter& aP)
     for (TInt i = 0; i < ETabCount; i++)
         {
         TInt cx = i * tw + tw / 2;
-        TInt iy = y + U(26);
+        TInt iy = y + U(25);
         TBool on = i == iTab;
+        // the pill sits behind the icon only (56 x 30), so neighbours never touch
         if (on)
             {
-            TInt pw = U(28) + (U(28) * grow) / 1000;
-            aP.RRect(cx - pw, iy - U(16), cx + pw, iy + U(16), U(16), KUiPill);
+            TInt pw = U(14) + (U(14) * grow) / 1000;
+            aP.RRect(cx - pw, iy - U(15), cx + pw, iy + U(15), U(15), KUiPill);
             }
         else if (i == iPressedTab)
-            aP.RRect(cx - U(28), iy - U(16), cx + U(28), iy + U(16), U(16), KUiCard2);
-        aP.Icon(KTabIcons[i], cx, iy, U(22), on ? KUiFg : KUiSub);
+            aP.RRect(cx - U(28), iy - U(15), cx + U(28), iy + U(15), U(15), KUiCard2);
+        aP.Icon(KTabIcons[i], cx, iy, U(21), on ? KUiFg : KUiSub);
         // a ringing timer: dot on its tab
         if (i == ETabTimers && iClock->Ringing()) aP.Circle(cx + U(14), iy - U(11), U(4), KUiErr);
-        aP.TextCentre(cx, y + U(48), *names[i], on ? KUiFg : KUiSub, U(12), on);
+        aP.TextCentre(cx, y + U(46), *names[i], on ? KUiFg : KUiSub, U(12), on);
         }
     }
 
 void CClockView::RenderFab(TUiPainter& aP)
     {
     TRect r = FabRect(*this);
-    aP.RRect(r.iTl.iX, r.iTl.iY, r.iBr.iX, r.iBr.iY, U(18), iFabDown ? UiBlend(KUiAcc, 0xFFFFFF, 250) : KUiAcc);
-    aP.Icon(EIcPlus, r.Center().iX, r.Center().iY, U(26), KUiOnAcc);
+    aP.RRect(r.iTl.iX, r.iTl.iY, r.iBr.iX, r.iBr.iY, U(17), iFabDown ? UiBlend(KUiAcc, 0xFFFFFF, 250) : KUiAcc);
+    aP.Icon(EIcPlus, r.Center().iX, r.Center().iY, U(24), KUiOnAcc);
     }
 
 void CClockView::RenderToast(TUiPainter& aP)
