@@ -13,6 +13,8 @@
 #include <apacmdln.h>
 
 const TUid KRetroClockCategory = { 0xE7A3D50C };
+// ClientData1 of an entry that wakes RetroClock early for a timer: open it in the background
+const TInt KWakeEarly = 1;
 _LIT(KAppExe, "retroclock.exe");
 _LIT(KAppProcess, "retroclock[e7a3d50c]*");
 _LIT(KSelfProcess, "retroclockalarm[e7a3d50d]*");
@@ -39,7 +41,7 @@ private:
         TFullName n;
         return f.Next(n) == KErrNone;
         }
-    void Launch()
+    void Launch(TBool aBehind)
         {
         RApaLsSession ls;
         if (ls.Connect() != KErrNone) return;
@@ -48,7 +50,7 @@ private:
         if (err == KErrNone)
             {
             TRAP(err, cmd->SetExecutableNameL(KAppExe));
-            cmd->SetCommandL(EApaCommandRun);
+            cmd->SetCommandL(aBehind ? EApaCommandBackground : EApaCommandRun);
             if (err == KErrNone) err = ls.StartApp(*cmd);
             delete cmd;
             }
@@ -78,7 +80,7 @@ private:
         TASShdAlarm a;
         if (iAs.GetAlarmDetails(id, a) != KErrNone) return;
         if (a.Category() != KRetroClockCategory) return;
-        if (!AppRunning()) Launch();
+        if (!AppRunning()) Launch(a.ClientData1() == KWakeEarly);
         }
     void DoCancel() { iAs.NotifyChangeCancel(); }
     TInt RunError(TInt /*aError*/) { return KErrNone; }

@@ -91,6 +91,13 @@ i64 timerBackupDue(const Timer& t)
     return floorDiv(s + 59, 60) * 60;
 }
 
+i64 timerWakeDue(const Timer& t, i64 nowUtc)
+{
+    i64 s = floorDiv(floorDiv(t.endUtc, 1000) - 2, 60) * 60;
+    if (s * 1000 < nowUtc + 1000) return 0;
+    return s;
+}
+
 float timerProgress(const Timer& t, i64 nowUtc)
 {
     if (t.totalMs <= 0) return 0;
@@ -644,19 +651,39 @@ void loadState(ClockState& s, const char* text, int len)
 // ------------------------------------------------------------------ alarm tones
 static char lower(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
 
-bool isToneFile(const char* name)
+static bool sameCase(const char* a, const char* lowerB)
+{
+    while (*a && *lowerB && lower(*a) == *lowerB) { a++; lowerB++; }
+    return !*a && !*lowerB;
+}
+
+static bool hasExt(const char* name, const char* const* ext)
 {
     const char* dot = 0;
     for (const char* p = name; *p; p++) if (*p == '.') dot = p;
     if (!dot || dot == name) return false;
+    for (int i = 0; ext[i]; i++) if (sameCase(dot + 1, ext[i])) return true;
+    return false;
+}
+
+bool isToneFile(const char* name)
+{
     static const char* const kExt[] = { "aac", "mp3", "m4a", "wav", "amr", "mid", "ogg", "wma", 0 };
-    for (int i = 0; kExt[i]; i++)
-    {
-        const char* a = dot + 1;
-        const char* b = kExt[i];
-        while (*a && *b && lower(*a) == *b) { a++; b++; }
-        if (!*a && !*b) return true;
-    }
+    return hasExt(name, kExt);
+}
+
+bool isSongFile(const char* name)
+{
+    static const char* const kExt[] = { "mp3", "m4a", "aac", "wma", "wav", "amr", "awb", "ogg", 0 };
+    return hasExt(name, kExt);
+}
+
+bool skipSongDir(const char* name)
+{
+    if (!name[0] || name[0] == '.' || name[0] == '_') return true;
+    static const char* const kSkip[] = { "private", "sys", "system", "resource", "images",
+                                         "videos", "install", "cities", 0 };
+    for (int i = 0; kSkip[i]; i++) if (sameCase(name, kSkip[i])) return true;
     return false;
 }
 

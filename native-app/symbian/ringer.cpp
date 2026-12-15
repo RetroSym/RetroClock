@@ -2,12 +2,13 @@
 #include <hwrmvibra.h>
 #include <mda/common/resource.h>   // KMdaRepeatForever
 #include "ringer.h"
+#include "ui_gfx.h"
 #include "ui_log.h"
-#include "../core/chime.h"
+#include "../core/sounds.h"
 #include "../core/clock.h"
 
-// S60 audio policy values (AudioPreference.h): the alarm clock's audio type plays in every
-// profile, Silent included
+// S60 audio policy values (AudioPreference.h) for the alarm clock's audio type, tried when
+// ordinary audio is refused
 const TInt KAlarmPriority = 95;             // KAudioPriorityAlarm
 const TInt KPreviewPriority = 60;           // KAudioPriorityPreview
 const TUint KAlarmClockPref = 0x01220001;   // KAudioPrefAlarmClock
@@ -32,10 +33,7 @@ CRinger* CRinger::NewL()
 
 void CRinger::ConstructL()
     {
-    iWav = HBufC8::NewL(gl::chimeSize());
-    TPtr8 p = iWav->Des();
-    p.SetLength(gl::chimeSize());
-    gl::chimeWav((gl::u8*)p.Ptr(), p.Length());
+    iWavSound = -1;
     iPulse = CPeriodic::NewL(CActive::EPriorityStandard);
     iStep = CPeriodic::NewL(CActive::EPriorityStandard);
     TRAPD(err, iVibra = CHWRMVibra::NewL());
@@ -74,14 +72,16 @@ void CRinger::Begin(TMode aMode, const TDesC& aTone, TInt aVolume, TBool aRising
     iMode = aMode;
     iTone.Copy(aTone.Left(iTone.MaxLength()));
     iSilent = aTone.Compare(_L("-")) == 0;
-    iChime = !iSilent && aTone.Length() == 0;
+    char u[gl::kToneCap];
+    UiToUtf8(aTone, u, sizeof(u));
+    iSound = gl::soundIndex(u);
     iVolume = aVolume;
     iRising = aRising;
     iVibrate = aVibrate;
-    iAlarmType = ETrue;
+    iAlarmType = EFalse;
     iPending = ENothing;
     iStartUs = NowUs();
-    UiLog(_L("ring %d: %S vol %d rising %d vib %d"), (TInt)aMode, &iTone, aVolume, aRising, aVibrate);
+    UiLog(_L("ring %d: %S (sound %d) vol %d rising %d vib %d"), (TInt)aMode, &iTone, iSound, aVolume, aRising, aVibrate);
     if (!iSilent) Open();
     iStep->Start(KStepUs, KStepUs, TCallBack(StepCb, this));
     if (iVibrate && iVibra) iPulse->Start(0, 1600000, TCallBack(PulseCb, this));
@@ -94,10 +94,27 @@ void CRinger::Open()
     TInt prio = iAlarmType ? (iMode == EPreview ? KPreviewPriority : KAlarmPriority) : EMdaPriorityNormal;
     TMdaPriorityPreference pref = iAlarmType ? (TMdaPriorityPreference)KAlarmClockPref
                                              : EMdaPriorityPreferenceTimeAndQuality;
-    TInt err;
-    if (iChime)
+    TInt err = KErrNone;
+    if (iSound >= 0)
         {
-        TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewDesPlayerReadOnlyL(*iWav, *this, prio, pref));
+        if (iWavSound != iSound)
+            {
+            delete iWav;
+            iWav = NULL;
+            iWavSound = -1;
+            TInt n = gl::soundSize(iSound);
+            iWav = HBufC8::New(n);
+            if (!iWav) err = KErrNoMemory;
+            else
+                {
+                TPtr8 p = iWav->Des();
+                p.SetLength(n);
+                gl::soundWav(iSound, (gl::u8*)p.Ptr(), n);
+                iWavSound = iSound;
+                }
+            }
+        if (err == KErrNone)
+            TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewDesPlayerReadOnlyL(*iWav, *this, prio, pref));
         }
     else
         {
@@ -106,18 +123,55 @@ void CRinger::Open()
     if (err != KErrNone)
         {
         iPlayer = NULL;
-        UiLog(_L("ringer: open %d (chime %d, alarm type %d)"), err, iChime, iAlarmType);
-        if (!iChime && iMode != EPreview) { iChime = ETrue; Open(); }
+        UiLog(_L("ringer: open %d (sound %d, alarm type %d)"), err, iSound, iAlarmType);
+        Failed(err);
         }
+    }
+
+// the ways to play, in order: ordinary audio, the alarm clock's audio type, then (not for a
+// preview) the chime the same two ways, then beeps
+void CRinger::Failed(TInt aError)
+    {
+    UiLog(_L("ringer: failed %d (sound %d, alarm type %d, mode %d)"), aError, iSound, iAlarmType, (TInt)iMode);
+    if (!iAlarmType) { iAlarmType = ETrue; iPending = EReopen; return; }
+    if (iMode == EPreview) { iPending = EEnd; return; }
+    if (iSound != 0) { iSound = 0; iAlarmType = EFalse; iPending = EReopen; return; }
+    iPending = EBeep;
+    }
+
+void CRinger::Beep()
+    {
+    ClosePlayer();
+    if (iBeeper) return;
+    TRAPD(err, iBeeper = CMdaAudioToneUtility::NewL(*this, NULL, EMdaPriorityNormal, EMdaPriorityPreferenceTimeAndQuality));
+    UiLog(_L("ringer: beeper %d"), err);
+    if (err != KErrNone) { iBeeper = NULL; return; }
+    iBeeper->PrepareToPlayTone(1760, TTimeIntervalMicroSeconds(250000));
+    }
+
+void CRinger::MatoPrepareComplete(TInt aError)
+    {
+    UiLog(_L("ringer: beeper ready %d"), aError);
+    if (!iOn || !iBeeper || aError != KErrNone) return;
+    iBeeper->SetVolume(Max(1, iBeeper->MaxVolume() * iVolume / 10));
+    iBeeper->SetRepeats(KMdaRepeatForever, TTimeIntervalMicroSeconds(350000));
+    iBeeper->Play();
+    }
+
+void CRinger::MatoPlayComplete(TInt aError)
+    {
+    UiLog(_L("ringer: beeper end %d"), aError);
     }
 
 void CRinger::ClosePlayer()
     {
-    if (!iPlayer) return;
-    if (iReady) iPlayer->Stop();
-    iPlayer->Close();
-    delete iPlayer;
-    iPlayer = NULL;
+    if (iPlayer)
+        {
+        if (iReady) iPlayer->Stop();
+        iPlayer->Close();
+        delete iPlayer;
+        iPlayer = NULL;
+        }
     iReady = EFalse;
     }
 
@@ -126,6 +180,12 @@ void CRinger::Stop()
     iStep->Cancel();
     iPulse->Cancel();
     ClosePlayer();
+    if (iBeeper)
+        {
+        iBeeper->CancelPlay();
+        delete iBeeper;
+        iBeeper = NULL;
+        }
     if (iVibra && iOn && iVibrate) { TRAP_IGNORE(iVibra->StopVibraL()); }
     iOn = EFalse;
     }
@@ -148,6 +208,7 @@ void CRinger::Step()
     if (!iOn) return;
     if (iPending == EEnd || (iMode == EPreview && NowUs() - iStartUs > KPreviewMaxUs)) { Stop(); return; }
     if (iPending == EReopen) { iPending = ENothing; Open(); return; }
+    if (iPending == EBeep) { iPending = ENothing; Beep(); return; }
     if (iRising) ApplyVolume();
     }
 
@@ -160,34 +221,22 @@ TInt CRinger::PulseCb(TAny* aSelf)
 
 void CRinger::MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& /*aDuration*/)
     {
-    UiLog(_L("ringer: opened %d (chime %d, alarm type %d)"), aError, iChime, iAlarmType);
+    UiLog(_L("ringer: opened %d (sound %d, alarm type %d)"), aError, iSound, iAlarmType);
     if (!iOn) return;
-    if (aError != KErrNone)
-        {
-        if (iAlarmType) { iAlarmType = EFalse; iPending = EReopen; return; }    // as ordinary audio
-        if (!iChime && iMode != EPreview) { iChime = ETrue; iAlarmType = ETrue; iPending = EReopen; return; }
-        if (iMode == EPreview) iPending = EEnd;
-        return;
-        }
+    if (aError != KErrNone) { Failed(aError); return; }
     iReady = ETrue;
     ApplyVolume();
+    UiLog(_L("ringer: playing, volume %d of %d"), iPlayer->MaxVolume() > 0 ? gl::ringVolume(iVolume, iRising, 0, iPlayer->MaxVolume()) : 0, iPlayer->MaxVolume());
     if (iMode != EPreview) iPlayer->SetRepeats(KMdaRepeatForever, TTimeIntervalMicroSeconds(0));
     iPlayer->Play();
     }
 
 void CRinger::MapcPlayComplete(TInt aError)
     {
-    UiLog(_L("ringer: play end %d (alarm type %d)"), aError, iAlarmType);
+    UiLog(_L("ringer: play end %d (sound %d, alarm type %d)"), aError, iSound, iAlarmType);
     if (!iOn) return;
-    if (aError != KErrNone && iAlarmType)
-        {
-        // the phone turned the alarm audio type down: play as ordinary audio
-        iAlarmType = EFalse;
-        iPending = EReopen;
-        return;
-        }
+    if (aError != KErrNone) { Failed(aError); return; }
     if (iMode == EPreview) { iPending = EEnd; return; }
-    if (aError != KErrNone && !iChime) { iChime = ETrue; iAlarmType = ETrue; iPending = EReopen; return; }
     // the loop ended (another sound took the speaker): carry on
-    if (iReady && aError == KErrNone) iPlayer->Play();
+    if (iReady) iPlayer->Play();
     }

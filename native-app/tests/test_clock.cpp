@@ -142,6 +142,21 @@ int main()
     bt.endUtc = 1765000019001LL;
     CHECK_INT(timerBackupDue(bt), 1765000080LL);
 
+    // the early wake: the last whole minute at least 2 s before the end
+    bt.endUtc = 1765000050000LL;        // 30 s past 1765000020
+    CHECK_INT(timerWakeDue(bt, 1764990000000LL), 1765000020LL);
+    bt.endUtc = 1765000022000LL;        // exactly 2 s after a whole minute
+    CHECK_INT(timerWakeDue(bt, 1764990000000LL), 1765000020LL);
+    bt.endUtc = 1765000021999LL;        // under 2 s after it: the minute before
+    CHECK_INT(timerWakeDue(bt, 1764990000000LL), 1764999960LL);
+    bt.endUtc = 1765000050000LL;
+    CHECK_INT(timerWakeDue(bt, 1765000019000LL), 1765000020LL);   // a second ahead: fine
+    CHECK_INT(timerWakeDue(bt, 1765000019001LL), 0);              // too close: none
+    CHECK_INT(timerWakeDue(bt, 1765000040000LL), 0);              // already past
+    i64 wd = timerWakeDue(bt, 1764990000000LL);
+    CHECK(wd * 1000 <= bt.endUtc - 2000);
+    CHECK(wd < timerBackupDue(bt));
+
     for (int i = s.timerCount; i < kMaxTimers; i++) CHECK(addTimer(s, 1000) != 0);
     CHECK(addTimer(s, 1000) == 0);
     int tid = s.timers[3].id;
@@ -352,6 +367,19 @@ int main()
     CHECK(!isToneFile("noext"));
     CHECK(!isToneFile(".aac"));
     CHECK(!isToneFile("tone.aac.bak"));
+    CHECK(isSongFile("Track 01.MP3"));
+    CHECK(isSongFile("a.m4a"));
+    CHECK(!isSongFile("ring.mid"));
+    CHECK(!isSongFile("cover.jpg"));
+    CHECK(!isSongFile(".mp3"));
+    CHECK(skipSongDir("Private"));
+    CHECK(skipSongDir("IMAGES"));
+    CHECK(skipSongDir("_PAlbTN"));
+    CHECK(skipSongDir(".thumbs"));
+    CHECK(skipSongDir(""));
+    CHECK(!skipSongDir("Music"));
+    CHECK(!skipSongDir("Sounds"));
+    CHECK(!skipSongDir("Systematic"));
     {
         char tb[64];
         Text tt(tb, sizeof(tb));

@@ -14,6 +14,8 @@ using namespace gl;
 // (EAlarmCharacteristicsDoNotNotifyAlarmAlertServer), so the phone's Clock app doesn't list
 // them; the service only tells RetroClock and its helper when one falls due.
 const TUid KRetroClockCategory = { 0xE7A3D50C };
+// ClientData1 of an entry that wakes RetroClock early for a timer: open it in the background
+const TInt KWakeEarly = 1;
 // The backups and the bedtime reminder use the SDK's clock category: the phone shows them as
 // a reminder note with the calendar tone at the profile's volume (not the phone Clock app's
 // category 0x101F793A, which would make them the phone's own alarms).
@@ -177,7 +179,8 @@ void CClock::Save()
     }
 
 // ------------------------------------------------------------------ alarm service
-TInt CClock::AddSrv(const SrvEntry& aEntry, const TDesC& aMsg, TSrvKind aKind, i32& aId)
+TInt CClock::AddSrv(const SrvEntry& aEntry, const TDesC& aMsg, TSrvKind aKind, i32& aId,
+        TInt aClientData)
     {
     aId = 0;
     if (!iAsOk) return KErrNotReady;
@@ -189,6 +192,7 @@ TInt CClock::AddSrv(const SrvEntry& aEntry, const TDesC& aMsg, TSrvKind aKind, i
         {
         a.Category() = KRetroClockCategory;
         a.Characteristics().Set(EAlarmCharacteristicsDoNotNotifyAlarmAlertServer);
+        a.ClientData1() = aClientData;      // KWakeEarly: the helper opens RetroClock behind
         }
     else
         a.Category() = KASCliCategoryClock;
@@ -605,27 +609,30 @@ void CClock::DoCancel()
     }
 
 // ------------------------------------------------------------------ timers
-// an entry at the end that wakes RetroClock, and the phone's reminder a minute later
+// an entry a little before the end that opens RetroClock behind whatever is on screen, so it
+// rings on the second; and the phone's reminder a minute after the end, in case it could not
 void CClock::TimerBackup(Timer& aTimer)
     {
     DeleteSrv(aTimer.srv);
     DeleteSrv(aTimer.srvBackup);
-    if (aTimer.state != kTimerRunning || timerRinging(aTimer, NowUtcMs())) return;
-    // the service rings on whole minutes: the first one after the end (local wall time)
-    TInt64 dueUtc = timerBackupDue(aTimer);
-    TInt64 offset = NowLocal() - NowUtcMs() / 1000;
+    TInt64 now = NowUtcMs();
+    if (aTimer.state != kTimerRunning || timerRinging(aTimer, now)) return;
+    // the service rings on whole minutes (local wall time)
+    TInt64 offset = NowLocal() - now / 1000;
     offset = ((offset + (offset >= 0 ? 30 : -30)) / 60) * 60;     // whole minutes
+    TInt64 wakeUtc = timerWakeDue(aTimer, now);
+    TInt64 dueUtc = timerBackupDue(aTimer);
     SrvEntry e;
     e.repeat = kRepeatOnce;
-    e.dueLocal = dueUtc + offset;
+    e.dueLocal = (wakeUtc ? wakeUtc : dueUtc) + offset;
     TBuf<kLabelCap + 24> msg;
     char name[32];
     Text tn(name, sizeof(name));
     if (aTimer.label[0]) tn.add(aTimer.label); else fmtTimerName(aTimer.totalMs, tn);
     UiUtf8(name, msg);
-    if (AddSrv(e, msg, EMain, aTimer.srv) == KErrNone && iS.backup)
+    if (AddSrv(e, msg, EMain, aTimer.srv, wakeUtc ? KWakeEarly : 0) == KErrNone && iS.backup)
         {
-        e.dueLocal += 60;
+        e.dueLocal = dueUtc + offset + 60;
         msg.Append(_L(" (open RetroClock)"));
         AddSrv(e, msg, EBackup, aTimer.srvBackup);
         }

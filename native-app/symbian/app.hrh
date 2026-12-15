@@ -1,5 +1,5 @@
 // RetroClock: version and command ids
 #ifndef RC_APP_HRH
 #define RC_APP_HRH
-#define RC_VERSION "0.2.1"
+#define RC_VERSION "0.2.2"
 #endif

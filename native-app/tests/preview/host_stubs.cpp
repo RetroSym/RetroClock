@@ -28,12 +28,15 @@ void CRinger::ConstructL() {}
 void CRinger::MapcInitComplete(TInt, const TTimeIntervalMicroSeconds&) {}
 void CRinger::MapcPlayComplete(TInt) {}
 TInt CRinger::PulseCb(TAny*) { return 0; }
+void CRinger::MatoPrepareComplete(TInt) {}
+void CRinger::MatoPlayComplete(TInt) {}
 
 // ---- tones: a fixed list like the 808's (PREVIEW_CANSET=1 shows the phone that lets the
 // app set the tone); tones.cpp itself needs the phone's repository and audio
 #include "tones.h"
 #include "../../core/clock.h"
 #include "../../core/ctime.h"
+#include "../../core/sounds.h"
 static const char* const KHostTones[] = {
     "E:\\Sounds\\Digital\\Morning_birds.mp3",
     "Z:\\Data\\Sounds\\Digital\\Alarm.aac", "Z:\\Data\\Sounds\\Digital\\Analog_alarm.aac",
@@ -41,29 +44,51 @@ static const char* const KHostTones[] = {
     "Z:\\Data\\Sounds\\Digital\\Sunrise.aac", "Z:\\Data\\Sounds\\Digital\\Wake_up.aac", 0 };
 static void HostPath(const char* a, TDes& o) { o.Zero(); for (; *a && o.Length() < o.MaxLength(); a++) o.Append(TChar(*a)); }
 CTones* CTones::NewL(RFs& aFs) { CTones* t = new CTones(aFs); t->ConstructL(); return t; }
-void CTones::ConstructL() { iPlayer = CRinger::NewL(); Refresh(); }
+void CTones::ConstructL() { iPlayer = CRinger::NewL(); iSearch = NULL; }
 CTones::~CTones() { delete iPlayer; }
+// PREVIEW_SONGS=n: list n made-up songs; PREVIEW_SEARCHING=1: the song search still running
+static const char* const KHostSongs[] = {
+    "E:\\Music\\A.R. Rahman\\Jai Ho.mp3", "E:\\Music\\Coldplay\\Clocks.mp3",
+    "E:\\Music\\Coldplay\\Yellow.mp3", "E:\\Music\\Here Comes the Sun.m4a",
+    "E:\\Music\\Ilaiyaraaja\\Ilaya Nila.mp3", "F:\\Songs\\Morning Mood.mp3", 0 };
 void CTones::Refresh()
     {
-    iCount = 0;
-    for (TInt i = 0; KHostTones[i]; i++) { HostPath(KHostTones[i], iPath[i]); iBuiltin[i] = KHostTones[i][0] == 'Z'; iCount++; }
+    if (iSearched) return;
+    iSearched = ETrue;
+    TInt songs = getenv("PREVIEW_SONGS") ? atoi(getenv("PREVIEW_SONGS")) : 6;
+    for (TInt pass = 0; pass < 3; pass++)
+        {
+        TKind kind = pass == 0 ? EYours : (pass == 1 ? ESong : EPhone);
+        const char* const* list = kind == ESong ? KHostSongs : KHostTones;
+        for (TInt i = 0; list[i]; i++)
+            {
+            if (kind == ESong && i >= songs) break;
+            if (kind != ESong && (list[i][0] == 'Z') != (kind == EPhone)) continue;
+            TFileName f;
+            HostPath(list[i], f);
+            iPath.Append(f.AllocL());
+            iKind.Append(kind);
+            }
+        }
+    if (getenv("PREVIEW_SEARCHING")) PushDir(_L("E:\\"), 0);
     // PREVIEW_PLAYING=n: show sound n (-1 chime) playing
     const char* pp = getenv("PREVIEW_PLAYING");
-    if (pp) { TInt n = atoi(pp); if (n < 0) iPreview.Zero(); else iPreview.Copy(iPath[n]); iPlayer->Preview(iPreview, 7); }
+    if (pp) { TInt n = atoi(pp); if (n < 0) iPreview.Zero(); else iPreview.Copy(*iPath[n]); iPlayer->Preview(iPreview, 7); }
     }
-void CTones::AddDir(const TDesC&, TBool) {}
-void CTones::Name(TInt aIdx, TDes& aOut) const { ToneName(iPath[aIdx], aOut); }
+void CTones::PushDir(const TDesC& aDir, TInt aDepth) { iDirs.Append(aDir.AllocL()); iDepth.Append(aDepth); }
+void CTones::Name(TInt aIdx, TDes& aOut) const { ToneName(*iPath[aIdx], aOut); }
 void CTones::Preview(const TDesC& aTone, TInt aVolume) { iPreview.Copy(aTone); iPlayer->Preview(aTone, aVolume); }
 void CTones::StopPreview() { iPlayer->Stop(); }
 TBool CTones::Previewing() const { return iPlayer->Previewing(); }
 TBool CTones::Previewing(const TDesC& aTone) const { return iPlayer->Previewing() && iPreview.CompareF(aTone) == 0; }
 void ToneName(const TDesC& aPath, TDes& aOut)
     {
-    if (aPath.Length() == 0) { aOut.Copy(_L("Chime")); return; }
     if (aPath.Compare(_L("-")) == 0) { aOut.Copy(_L("Silent")); return; }
     char p[512]; TInt n = 0;
     for (TInt i = 0; i < aPath.Length() && n < 510; i++) p[n++] = (char)aPath[i];
     p[n] = 0;
+    TInt s = gl::soundIndex(p);
+    if (s >= 0) { HostPath(gl::soundName(s), aOut); return; }
     char b[512]; gl::Text t(b, sizeof(b)); gl::toneTitle(p, t);
     HostPath(t.str(), aOut);
     }

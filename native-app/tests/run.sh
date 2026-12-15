@@ -11,6 +11,7 @@ core_for() {
     zones) echo "../core/zones.cpp ../core/ctime.cpp" ;;
     clock) echo "../core/clock.cpp ../core/zones.cpp ../core/ctime.cpp" ;;
     vfont) echo "../core/vfont.cpp ../core/aa.cpp" ;;
+    sounds) echo "../core/sounds.cpp ../core/chime.cpp" ;;
     *) echo "../core/$1.cpp" ;;
   esac
 }

@@ -75,7 +75,8 @@ private:
     void RingAlarm(gl::Alarm& aAlarm, TInt64 aDueLocal);
     void EndAlarm();
     void AlarmText(const gl::Alarm& aAlarm, TDes& aOut) const;
-    TInt AddSrv(const gl::SrvEntry& aEntry, const TDesC& aMsg, TSrvKind aKind, gl::i32& aId);
+    TInt AddSrv(const gl::SrvEntry& aEntry, const TDesC& aMsg, TSrvKind aKind, gl::i32& aId,
+        TInt aClientData = 0);
     void DeleteSrv(gl::i32& aId);
     void ClearSrv(gl::i32* aIds, TInt& aCount);
     TSrvState SrvState(gl::i32 aId, TInt64* aDueLocal = NULL);

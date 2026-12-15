@@ -2,29 +2,31 @@
 
 A clock app for the Nokia 808 PureView (Symbian Belle), in the style of a modern phone clock:
 alarms, world clock, timers, stopwatch and bedtime, on a dark theme with smooth
-(anti-aliased) shapes and its own stroked digits. Version 0.2.1.
+(anti-aliased) shapes and its own stroked digits. Version 0.2.2.
 
 ## Features
 
 - **Alarms** that RetroClock rings itself: a full-screen ring page with the time, a pulsing
   bell, and Snooze and Stop. The keylock turns off while an alarm rings.
-- **Your own sound for each alarm:** Chime, Silent (vibrate only), your own sounds from the
-  phone and memory card, and the phone's built-in tones. Tap a sound to hear it, tap again to
-  stop. Each alarm has its own volume (1 to 10), an optional rising volume, and vibrate on or off.
+- **A sound for each alarm:** six sounds built into the app (Chime, Bell, Digital, Beacon,
+  Marimba and Birds), Silent (vibrate only), the songs on the phone and memory card (found by
+  itself, listed by name with their folder), your own sounds from Sounds\Digital, and the
+  phone's built-in tones. Tap a sound to hear it, tap again to stop. Each alarm has its own volume (1 to 10), an optional rising volume, and vibrate on or off.
 - Repeat days, labels, and a snooze you can dismiss early from the alarm card.
 - Settings for snooze length, how long an alarm rings before it stops by itself, a backup
   reminder, timer vibration and 12 or 24 hour time.
 - **World clock** with its own table of 246 cities and 2026 daylight-saving rules.
-- **Timers** that ring in the app with a chime and vibration, with a backup alarm in case the
-  app is closed.
+- **Timers** that ring with a chime and vibration, on time even when RetroClock is closed.
 - **Stopwatch** with laps, and a **Bedtime** page.
 
 ## Install
 
-1. Copy `RetroClock-0.2.1.sis` to the phone, for example to `E:\Install\`.
+1. Copy `RetroClock-0.2.2.sis` to the phone, for example to `E:\Install\`.
 2. Open it in the file manager and install it to the memory card. It is self-signed and needs
    only ReadUserData and WriteUserData, which a self-signed install may use.
 3. Open RetroClock from the menu.
+
+Updating from 0.2.1 keeps your alarms and settings: install 0.2.2 over it.
 
 Version 0.2.1 has new app IDs (0xE7A3D50C, helper 0xE7A3D50D), because the earlier ones were
 already used by another app. The phone treats it as a new app, so it can't read the settings
@@ -33,7 +35,7 @@ of 0.2.0 or older. When updating from those:
 1. Open the old RetroClock and switch all its alarms off, so nothing is left in the phone's
    alarm service.
 2. Remove the old RetroClock (Settings > Application manager).
-3. Install 0.2.1 and set your alarms again.
+3. Install 0.2.2 and set your alarms again.
 
 ## How alarms ring
 
@@ -41,6 +43,14 @@ Each alarm is saved in the phone's alarm service in RetroClock's own category, s
 phone shows nothing for it. When it is due, the alarm service wakes RetroClock, which rings it
 with your sound and volume. A small helper program (`retroclockalarm.exe`, installed with the
 app) opens RetroClock if it is closed.
+
+A running timer has an entry a little before it ends, which opens RetroClock in the background,
+so the timer rings on the second and RetroClock comes to the front.
+
+The sound plays as ordinary audio first; if the phone refuses that, it tries the phone's alarm
+audio type, then the built-in Chime, and last a plain beep, so an alarm is never silent while
+the phone can make a sound. The built-in sounds are made by the app itself, so they need no
+files.
 
 ## Known issues
 

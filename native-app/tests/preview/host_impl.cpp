@@ -76,7 +76,7 @@ TPtrC16 TDesC16::Mid(TInt p, TInt n) const { return TPtrC16(iPtr + p, n); }
 TPtrC16 TDesC16::Right(TInt n) const { n = Min(n, iLength); return TPtrC16(iPtr + iLength - n, n); }
 TInt TDesC16::Locate(TChar c) const { for (TInt i = 0; i < iLength; i++) if (iPtr[i] == (TUint)c) return i; return KErrNotFound; }
 TInt TDesC16::LocateReverse(TChar c) const { for (TInt i = iLength - 1; i >= 0; i--) if (iPtr[i] == (TUint)c) return i; return KErrNotFound; }
-HBufC16* TDesC16::AllocL() const { HBufC16* h = HBufC16::NewL(iLength); h->Des().Copy(*this); return h; }
+HBufC16* TDesC16::AllocL() const { HBufC16* h = HBufC16::NewL(iLength); memcpy((void*)h->Ptr(), iPtr, iLength * 2); ((TDesC16*)h)->iLength = iLength; return h; }
 void TDes16::Copy(const TDesC16& d) { iLength = Min(d.Length(), iMax); memmove(iPtr, d.Ptr(), iLength * 2); }
 void TDes16::Copy(const TDesC8& d) { iLength = Min(d.Length(), iMax); for (TInt i = 0; i < iLength; i++) iPtr[i] = d[i]; }
 void TDes16::Copy(const TUint16* p, TInt n) { iLength = Min(n, iMax); memmove(iPtr, p, iLength * 2); }

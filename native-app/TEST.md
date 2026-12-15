@@ -5,6 +5,17 @@ Look and feel
 - Tab bar: five tabs, the chosen one has a pill; switching is instant.
 - Scrolling long lists (alarms, cities, city search, laps) is smooth.
 
+Update to 0.2.2 (sounds and closed timers)
+- Installs over 0.2.1 and keeps its alarms and settings.
+- Alarm sound page: "RetroClock sounds" lists Chime, Bell, Digital, Beacon, Marimba and Birds,
+  then Silent; each plays when tapped. "Songs" shows "Looking for songs on the phone..." for a
+  moment, then the songs from E:, F: and C:\Data with their folder under each name; a song
+  plays when tapped and can be saved as the alarm's sound.
+- An alarm a minute ahead rings out loud with a built-in sound and with a song, app open and
+  closed. If not, E:\retroclock_log.txt has "ringer: playing, volume X of Y" or the error.
+- Timer of 1 min 30 s, then Exit RetroClock: it opens by itself shortly before the end and
+  rings on the second, not up to a minute late.
+
 Update to 0.2.1 (new app IDs)
 - With the old RetroClock's alarms switched off and the app removed, 0.2.1 installs and opens
   with no alarms; the phone's own Clock app shows no RetroClock entries.

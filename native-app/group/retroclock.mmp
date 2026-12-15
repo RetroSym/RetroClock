@@ -17,7 +17,7 @@ SOURCE          scr_alarms.cpp scr_alarmedit.cpp scr_world.cpp scr_timers.cpp sc
 SOURCE          ui_gfx.cpp ui_log.cpp tones.cpp
 
 SOURCEPATH      ..\core
-SOURCE          aa.cpp ctime.cpp zones.cpp clock.cpp vfont.cpp chime.cpp
+SOURCE          aa.cpp ctime.cpp zones.cpp clock.cpp vfont.cpp chime.cpp sounds.cpp
 
 SOURCEPATH      ..\data
 START RESOURCE  retroclock.rss

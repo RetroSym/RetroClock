@@ -14,10 +14,11 @@
 namespace gl {
 
 enum { kMaxAlarms = 40, kMaxTimers = 12, kMaxCities = 30, kMaxLaps = 99,
-       kMaxSrv = 7, kLabelCap = 48, kToneCap = 160 };
+       kMaxSrv = 7, kLabelCap = 48, kToneCap = 256 };
 
 // an alarm's sound: a sound file's path, or one of these
-#define GL_TONE_CHIME ""            // RetroClock's own chime (made in code, always there)
+#define GL_TONE_CHIME ""            // RetroClock's own chime (made in code, always there);
+                                    // its other built-in sounds are "#bell" and so on (sounds.h)
 #define GL_TONE_SILENT "-"          // no sound, vibration only
 
 // ------------------------------------------------------------------ alarms
@@ -91,6 +92,10 @@ void timerAddMinute(Timer& t, i64 nowUtc);     // a ringing timer restarts with 
 // the first whole minute at least one second after the end (the service rings on minutes),
 // UTC seconds
 i64 timerBackupDue(const Timer& t);
+// when to wake a closed RetroClock so it rings a running timer on the second: the last whole
+// minute at least two seconds before the end, UTC seconds; 0 when that minute is not at least
+// a second after nowUtc (then only the entry above can wake it)
+i64 timerWakeDue(const Timer& t, i64 nowUtc);
 // 0..1 of the ring drawn around a timer
 float timerProgress(const Timer& t, i64 nowUtc);
 
@@ -171,6 +176,11 @@ void loadState(ClockState& s, const char* text, int len);
 // ---- alarm tones (the phone's sound files)
 // a sound file the phone plays as an alarm tone: .aac .mp3 .m4a .wav .amr .mid .ogg .wma
 bool isToneFile(const char* name);
+// a music file to offer as an alarm sound: .mp3 .m4a .aac .wma .wav .amr .awb .ogg
+bool isSongFile(const char* name);
+// a folder the song search leaves out: hidden ones (".x"), thumbnails ("_x"), the system's
+// folders, pictures, videos and installers
+bool skipSongDir(const char* name);
 // what to call a tone: "Z:\\data\\sounds\\digital\\Nokia_tune.aac" -> "Nokia tune"
 class Text;
 void toneTitle(const char* path, Text& out);
