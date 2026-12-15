@@ -41,7 +41,7 @@ enum TUiIcon
     EIcNone = 0, EIcAlarm, EIcGlobe, EIcHourglass, EIcStopwatch, EIcBed, EIcPlus, EIcMore,
     EIcClose, EIcPlay, EIcPause, EIcBackspace, EIcSun, EIcTrash, EIcCheck, EIcDown, EIcUp,
     EIcBell, EIcSearch, EIcBack, EIcReset, EIcMoon, EIcLabel, EIcVibrate, EIcKeyboard, EIcClockFace,
-    EIcChevron
+    EIcChevron, EIcMusic, EIcPerson, EIcAlbum, EIcFolder
     };
 
 namespace gl { class AaPath; }

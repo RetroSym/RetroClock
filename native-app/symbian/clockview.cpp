@@ -187,6 +187,8 @@ void CClockView::ConstructL(RFs& aFs)
     EnableDragEvents();
     iClock = CClock::NewL(aFs, *this);
     iTones = CTones::NewL(aFs);
+    TRAPD(volErr, iVol = CVolKeys::NewL(*this));
+    if (volErr != KErrNone) UiLog(_L("view: volume keys %d"), volErr);
     CreateBuffersL();
     iFrames = CFrameTimer::NewL(*this, 16667);
     iTick = CPeriodic::NewL(CActive::EPriorityStandard);
@@ -212,6 +214,7 @@ CClockView::~CClockView()
     delete iFonts;
     delete iFontCanvas;
     delete iBack;
+    delete iVol;
     delete iTones;
     delete iClock;
     }
@@ -271,7 +274,14 @@ void CClockView::StartFrames()
 void CClockView::SetForeground(TBool aFg)
     {
     iFg = aFg;
-    if (!aFg) { iFrames->Stop(); iTick->Cancel(); return; }
+    if (!aFg)
+        {
+        iFrames->Stop();
+        iTick->Cancel();
+        UpdateVolumeKeys();
+        return;
+        }
+    UpdateVolumeKeys();
     iClock->LocaleChanged();
     ScheduleTick();
     Redraw();
@@ -291,6 +301,9 @@ TInt CClockView::TickCb(TAny* aSelf)
     {
     CClockView* v = static_cast<CClockView*>(aSelf);
     if (v->iToastUntil && v->Now() > v->iToastUntil) v->iToastUntil = 0;
+    // a timer took the keylock off to ring: it goes back on once nothing rings
+    if (v->iUnlocked && !v->iClock->RingingAlarm() && !v->iClock->Ringing()) v->KeyLock(EFalse);
+    v->UpdateVolumeKeys();
     v->Redraw();
     return 0;
     }
@@ -372,6 +385,7 @@ void CClockView::RenderTopBar(TUiPainter& aP, CScreen* aS)
     TBuf<48> title;
     aS->Title(title);
     TInt x = U(20);
+    TInt right = W() - U(16);
     if (aS->Page())
         {
         aP.Icon(EIcBack, U(30), h / 2, U(22), KUiFg);
@@ -381,8 +395,26 @@ void CClockView::RenderTopBar(TUiPainter& aP, CScreen* aS)
         {
         if (iTarget == EMenuBtn) aP.Circle(W() - U(30), h / 2, U(20), KUiCard2);
         aP.Icon(EIcMore, W() - U(30), h / 2, U(22), KUiFg);
+        right = W() - U(58);
         }
-    aP.TextFit(x, h / 2 - U(12), title, KUiFg, U(21), W() - x - U(60));
+    // the phone's own status bar is hidden in here, so the time sits small at the top right
+    TBuf<16> now;
+    NowText(now);
+    TInt fs = U(15);
+    TInt tw = aP.Width(now, fs);
+    aP.TextRight(right, h / 2 - fs / 2 - U(1), now, KUiSub, fs);
+    aP.TextFit(x, h / 2 - U(12), title, KUiFg, U(21), right - tw - U(12) - x);
+    }
+
+// the time now, as the top bar shows it: 7:05 or 19:05, as the phone is set
+void CClockView::NowText(TDes& aOut)
+    {
+    Civil c;
+    civilFromSecs(iClock->NowLocal(), c);
+    char b[16];
+    Text t(b, sizeof(b));
+    fmtClockLine(c.h, c.mi, S().h24, t);
+    Utf8(b, aOut);
     }
 
 static const TInt KTabIcons[ETabCount] = { EIcAlarm, EIcGlobe, EIcHourglass, EIcStopwatch, EIcBed };
@@ -501,6 +533,7 @@ void CClockView::Push(CScreen* aPage)
     {
     if (iPages.Append(aPage) != KErrNone) { delete aPage; return; }
     aPage->Activated();
+    UpdateVolumeKeys();
     Redraw();
     }
 
@@ -512,6 +545,7 @@ void CClockView::Pop()
     iPages.Remove(n - 1);
     delete s;
     Active()->Activated();
+    UpdateVolumeKeys();
     Redraw();
     }
 
@@ -563,6 +597,40 @@ void CClockView::ClockNote(const TDesC& aText)
     Toast(aText);
     }
 
+void CClockView::StartVolumeKeys()
+    {
+    if (!iVol) return;
+    TInt err = iVol->Start();
+    iVolOn = err == KErrNone;
+    if (err != KErrNone) UiLog(_L("view: volume keys start %d"), err);
+    }
+
+// RetroClock holds the volume keys only where they do something here: an alarm's sound page
+// and editor, and while something rings; elsewhere (and in the background) they stay the
+// phone's, for music and calls
+void CClockView::UpdateVolumeKeys()
+    {
+    if (!iVol) return;
+    TBool want = (iFg && Active()->WantsVolumeKeys()) || iClock->RingingAlarm() || iClock->Ringing();
+    if (want && !iVolOn) StartVolumeKeys();
+    else if (!want && iVolOn) { iVol->Stop(); iVolOn = EFalse; }
+    }
+
+// The volume keys: while an alarm or timer rings they set how loud it is (this ring only);
+// otherwise the screen on top may use them (an alarm's volume on its sound page and editor).
+void CClockView::VolumeKey(TInt aDir)
+    {
+    TInt v = iClock->RingVolumeStep(aDir);
+    if (v > 0)
+        {
+        TBuf<24> t;
+        t.Format(_L("Volume %d"), v);
+        Toast(t);
+        return;
+        }
+    if (Active()->VolumeKey(aDir)) Redraw();
+    }
+
 void CClockView::ToFront()
     {
     CEikonEnv* env = CEikonEnv::Static();
@@ -594,6 +662,7 @@ void CClockView::AlarmRinging(TInt aAlarmId)
     {
     ToFront();
     KeyLock(ETrue);
+    StartVolumeKeys();
     iTones->StopPreview();
     iPickOn = EFalse;
     iMenuOn = EFalse;
@@ -616,13 +685,17 @@ void CClockView::AlarmDone()
             }
     Active()->Activated();
     KeyLock(EFalse);
+    UpdateVolumeKeys();
     Redraw();
     }
 
 void CClockView::TimerDone(TInt /*aTimerId*/)
     {
-    // bring the app to the front and show the timers
+    // bring the app to the front, the keylock off (as for an alarm), and show the timers
     ToFront();
+    KeyLock(ETrue);
+    StartVolumeKeys();
+    iTones->StopPreview();
     if (iPickOn) iPickOn = EFalse;
     iMenuOn = EFalse;
     SetTab(ETabTimers);

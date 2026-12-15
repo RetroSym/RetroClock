@@ -124,15 +124,15 @@ double chirp(double t)
 
 typedef double (*Synth)(double);
 
-struct Sound { const char* tone; const char* name; Synth fn; double secs; };
+struct Sound { const char* tone; const char* name; const char* file; Synth fn; double secs; };
 
 const Sound kSounds[kSoundCount] = {
-    { "", "Chime", 0, 0 },
-    { "#bell", "Bell", bell, 2.0 },
-    { "#digital", "Digital", digital, 1.2 },
-    { "#beacon", "Beacon", beacon, 1.6 },
-    { "#marimba", "Marimba", marimba, 2.2 },
-    { "#chirp", "Birds", chirp, 1.8 },
+    { "", "Chime", "chime.wav", 0, 0 },
+    { "#bell", "Bell", "bell.wav", bell, 2.0 },
+    { "#digital", "Digital", "digital.wav", digital, 1.2 },
+    { "#beacon", "Beacon", "beacon.wav", beacon, 1.6 },
+    { "#marimba", "Marimba", "marimba.wav", marimba, 2.2 },
+    { "#chirp", "Birds", "birds.wav", chirp, 1.8 },
 };
 
 int samples(int i) { return (int)(kSounds[i].secs * kSoundRate + 0.5); }
@@ -147,6 +147,7 @@ bool same(const char* a, const char* b)
 
 const char* soundTone(int i) { return i >= 0 && i < kSoundCount ? kSounds[i].tone : ""; }
 const char* soundName(int i) { return i >= 0 && i < kSoundCount ? kSounds[i].name : ""; }
+const char* soundFile(int i) { return i >= 0 && i < kSoundCount ? kSounds[i].file : ""; }
 
 int soundIndex(const char* tone)
 {

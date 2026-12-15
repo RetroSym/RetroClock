@@ -47,7 +47,7 @@ int main()
         if (getenv("SOUNDS_OUT"))
         {
             char path[512];
-            snprintf(path, sizeof(path), "%s/%s.wav", getenv("SOUNDS_OUT"), soundName(i));
+            snprintf(path, sizeof(path), "%s/%s", getenv("SOUNDS_OUT"), soundFile(i));
             FILE* f = fopen(path, "wb");
             if (f) { fwrite(b, 1, n, f); fclose(f); }
         }

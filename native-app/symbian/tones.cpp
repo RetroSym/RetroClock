@@ -7,6 +7,7 @@
 #include "../core/clock.h"
 #include "../core/ctime.h"
 #include "../core/sounds.h"
+#include "../core/songtags.h"
 
 void ToneName(const TDesC& aTone, TDes& aOut)
     {
@@ -33,7 +34,7 @@ CTones* CTones::NewL(RFs& aFs)
 
 void CTones::ConstructL()
     {
-    iPlayer = CRinger::NewL();
+    iPlayer = CRinger::NewL(iFs);
     iSearch = CIdle::NewL(CActive::EPriorityIdle);
     }
 
@@ -43,6 +44,10 @@ CTones::~CTones()
     delete iPlayer;
     iPath.ResetAndDestroy();
     iKind.Close();
+    iTitle.ResetAndDestroy();
+    iArtist.ResetAndDestroy();
+    iAlbum.ResetAndDestroy();
+    iTagged.Close();
     iDirs.ResetAndDestroy();
     iDepth.Close();
     }
@@ -50,7 +55,7 @@ CTones::~CTones()
 void CTones::Clear(TKind aKind)
     {
     for (TInt i = iPath.Count() - 1; i >= 0; i--)
-        if (iKind[i] == aKind) { delete iPath[i]; iPath.Remove(i); iKind.Remove(i); }
+        if (iKind[i] == aKind) RemoveAt(i);
     }
 
 void CTones::Refresh()
@@ -105,8 +110,7 @@ void CTones::Add(const TDesC& aDir, const TDesC& aName, TKind aKind)
             }
         else break;
         }
-    if (iPath.Insert(p, at) != KErrNone) { delete p; return; }
-    if (iKind.Insert(aKind, at) != KErrNone) { iPath.Remove(at); delete p; }
+    InsertAt(at, p, aKind);
     }
 
 void CTones::AddDir(const TDesC& aDir, TKind aKind)
@@ -138,7 +142,68 @@ void CTones::PushDir(const TDesC& aDir, TInt aDepth)
 
 TInt CTones::SearchCb(TAny* aSelf)
     {
-    return static_cast<CTones*>(aSelf)->SearchStep();
+    CTones* t = static_cast<CTones*>(aSelf);
+    if (t->SearchStep()) return ETrue;
+    // all the songs are found: now their tags
+    t->iTagging = t->TagStep();
+    return t->iTagging;
+    }
+
+namespace {
+// a song file read a few bytes at a time
+class TFileSource : public gl::ByteSource
+    {
+public:
+    TFileSource(RFile& aFile) : iFile(aFile) {}
+    int read(gl::i64 pos, gl::u8* buf, int len)
+        {
+        if (pos < 0 || pos > 0x7FFFFFFF || len <= 0) return 0;
+        TPtr8 p(buf, len);
+        if (iFile.Read((TInt)pos, p, len) != KErrNone) return 0;
+        return p.Length();
+        }
+private:
+    RFile& iFile;
+    };
+}
+
+// the tags of a few songs at a time, so the app stays responsive
+TBool CTones::TagStep()
+    {
+    TInt done = 0;
+    for (TInt i = 0; i < iPath.Count(); i++)
+        {
+        if (iTagged[i]) continue;
+        if (done >= 4) return ETrue;
+        done++;
+        gl::SongTags tags;
+        TBool got = EFalse;
+        RFile f;
+        if (f.Open(iFs, *iPath[i], EFileRead | EFileShareReadersOrWriters) == KErrNone)
+            {
+            TInt size = 0;
+            if (f.Size(size) == KErrNone)
+                {
+                TFileSource src(f);
+                got = gl::readSongTags(src, size, tags);
+                }
+            f.Close();
+            }
+        if (got)
+            {
+            TBuf<gl::kTagTitleCap> title;
+            TBuf<gl::kTagNameCap> artist, album;
+            UiUtf8(tags.title, title);
+            UiUtf8(tags.artist, artist);
+            UiUtf8(tags.album, album);
+            SetTags(i, title, artist, album);
+            }
+        else
+            iTagged[i] = 1;
+        }
+    UiLog(_L("tones: song tags read"));
+    iGen++;
+    return EFalse;
     }
 
 // one folder at a time, so the app stays responsive while it looks
@@ -195,11 +260,6 @@ TBool CTones::SearchStep()
     return ETrue;
     }
 
-void CTones::Name(TInt aIdx, TDes& aOut) const
-    {
-    ToneName(*iPath[aIdx], aOut);
-    }
-
 void CTones::Preview(const TDesC& aTone, TInt aVolume)
     {
     iPreview.Copy(aTone.Left(iPreview.MaxLength()));
@@ -209,6 +269,11 @@ void CTones::Preview(const TDesC& aTone, TInt aVolume)
 void CTones::StopPreview()
     {
     iPlayer->Stop();
+    }
+
+void CTones::SetPreviewVolume(TInt aVolume)
+    {
+    if (iPlayer->Previewing()) iPlayer->SetVolume(aVolume);
     }
 
 TBool CTones::Previewing() const

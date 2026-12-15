@@ -53,6 +53,9 @@ public:
     TBool Ringing() const;
     TBool TimerRinging(TInt aId) const;        // over and still sounding
     void StopRinging();
+    // the volume keys while something rings: one step louder (+1) or quieter (-1), for this
+    // ring only; returns the new volume 1..10, or 0 when nothing rings
+    TInt RingVolumeStep(TInt aDir);
     TBool AlarmServiceOk() const { return iAsOk; }
     void LocaleChanged();
 private:

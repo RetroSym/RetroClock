@@ -5,6 +5,25 @@ Look and feel
 - Tab bar: five tabs, the chosen one has a pill; switching is instant.
 - Scrolling long lists (alarms, cities, city search, laps) is smooth.
 
+Update to 0.2.3 (volume keys, songs by artist, locked alarms)
+- Installs over 0.2.2 and keeps its alarms and settings.
+- Top bar: the time shows small at the top right of every tab and page and turns over each
+  minute; it follows Settings > 24-hour time.
+- Sound page: a built-in sound starts at once when tapped (no wait).
+- Volume keys on the sound page: the slider moves and the sound playing gets louder or quieter
+  at once; nothing playing: the chosen sound plays at the new volume. In the alarm editor: a
+  toast "Alarm volume N" and the Sound row shows it; Save keeps it.
+- While an alarm or timer rings: the volume keys change it ("Volume N"), this ring only.
+- Volume keys while RetroClock is in the background: the phone's own volume works as before.
+- "Songs on this phone": the chosen song (if any) with a tick, then All songs, Artists, Albums
+  and Folders with counts. Artists shows each artist with its number of songs (Unknown artist
+  last); an artist shows its songs with the album under each; a tap plays, a second tap stops,
+  the tick moves to it, and back to the sound page shows it chosen. Albums and Folders the same.
+  "Reading artists and albums..." shows for a moment the first time.
+- Alarm a minute ahead with the keylock on and the screen off, RetroClock in the background
+  and closed: it rings out loud straight away, without touching the lock switch. Same for a
+  timer. If it rings silently, E:\retroclock_log.txt has the "ringer:" lines.
+
 Update to 0.2.2 (sounds and closed timers)
 - Installs over 0.2.1 and keeps its alarms and settings.
 - Alarm sound page: "RetroClock sounds" lists Chime, Bell, Digital, Beacon, Marimba and Birds,

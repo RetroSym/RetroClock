@@ -56,7 +56,7 @@ void CClock::ConstructL()
     iPath.Append(priv);
     iPath.Append(_L("clock.txt"));
     Load();
-    iRinger = CRinger::NewL();
+    iRinger = CRinger::NewL(iFs);
     iTick = CPeriodic::NewL(CActive::EPriorityHigh);
     TInt err = iAs.Connect();
     iAsOk = err == KErrNone;
@@ -519,10 +519,15 @@ void CClock::RingAlarm(Alarm& aAlarm, TInt64 aDueLocal)
     iRingStart = NowUtcMs();
     TFileName tone;
     UiUtf8(aAlarm.tone, tone);
-    iRinger->StartAlarm(tone, aAlarm.volume, aAlarm.rising, aAlarm.vibrate);
+    TInt id = aAlarm.id;
+    TInt volume = aAlarm.volume;
+    TBool rising = aAlarm.rising, vibrate = aAlarm.vibrate;
     User::ResetInactivityTime();
     UpdateTick();
-    iObs.AlarmRinging(aAlarm.id);
+    // RetroClock to the front and the keylock off first, then the sound: the phone may hold a
+    // sound back while it is locked (the ringer tries again until it plays)
+    iObs.AlarmRinging(id);
+    if (iRingAlarm == id) iRinger->StartAlarm(tone, volume, rising, vibrate);
     }
 
 void CClock::EndAlarm()
@@ -686,6 +691,14 @@ void CClock::StopRinging()
     if (!iRingAlarm) iRinger->Stop();
     }
 
+TInt CClock::RingVolumeStep(TInt aDir)
+    {
+    if (!iRinger->On()) return 0;
+    iRinger->SetVolume(iRinger->Level() + aDir);
+    UiLog(_L("ring volume %d"), iRinger->Volume());
+    return iRinger->Volume();
+    }
+
 void CClock::UpdateTick()
     {
     TBool need = iRingAlarm != 0;
@@ -736,9 +749,10 @@ void CClock::Tick()
         if (now - t.endUtc < KRingMs)
             {
             if (!iRinger->On()) iRingStart = now;
-            iRinger->Start(iS.vibrate);
             User::ResetInactivityTime();
+            // RetroClock to the front and the keylock off first, then the sound (as an alarm)
             iObs.TimerDone(t.id);
+            if (!iRingAlarm) iRinger->Start(iS.vibrate);
             }
         }
     if (iRinger->On() && now - iRingStart > KRingMs)

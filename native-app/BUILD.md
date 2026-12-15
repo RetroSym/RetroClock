@@ -27,6 +27,13 @@ The version is `RC_VERSION` in `symbian/app.hrh`.
 Capabilities: ReadUserData and WriteUserData for the app, ReadUserData for the helper (the
 phone's alarm service needs them; both are allowed for a self-signed install).
 
+The six built-in alarm sounds ship as WAV files in `data/sounds/` and are installed to the
+app's private folder (`private\E7A3D50C\sounds\`). They are made by `tests/test_sounds.cpp`;
+after changing `core/sounds.cpp`, write them again with
+`cd native-app/tests && SOUNDS_OUT=../data/sounds sh run.sh sounds`.
+The volume keys use RemCon (`remconcoreapi.lib`, `remconinterfacebase.lib`), as RetroYTM does
+(`symbian/volkeys.*` is copied from it).
+
 Notes from the real builds: `EPOCPROCESSPRIORITY` is not supported by this SDK's bldmake, so
 the helper's .mmp leaves it out.
 

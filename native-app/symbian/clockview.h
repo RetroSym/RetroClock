@@ -8,6 +8,7 @@
 #include "ui_gfx.h"
 #include "engine.h"
 #include "clockmodel.h"
+#include "volkeys.h"
 
 class CClockView;
 class CTones;
@@ -36,6 +37,10 @@ public:
     virtual void MenuChosen(TInt /*aId*/, TInt /*aOption*/) {}
     virtual void Activated() {}
     virtual void ClockChanged() {}
+    // the volume keys (+1 up, -1 down): ETrue when this screen used them
+    virtual TBool VolumeKey(TInt /*aDir*/) { return EFalse; }
+    // ETrue: the volume keys are RetroClock's while this is on top (else they stay the phone's)
+    virtual TBool WantsVolumeKeys() const { return EFalse; }
 protected:
     CClockView& iView;
     };
@@ -80,7 +85,7 @@ private:
     TInt iPressed;
     };
 
-class CClockView : public CCoeControl, public MFrameClient, public MClockObserver
+class CClockView : public CCoeControl, public MFrameClient, public MClockObserver, public MVolKeyObserver
     {
 public:
     static CClockView* NewL(RFs& aFs);
@@ -120,6 +125,11 @@ public:
     void TimerDone(TInt aTimerId);
     void AlarmRinging(TInt aAlarmId);
     void AlarmDone();
+    // listen to the volume keys again: the phone gives them to whoever asked last, so this
+    // is called each time a sound starts and when RetroClock comes to the front
+    void StartVolumeKeys();
+    // takes or gives back the volume keys for the screen on top and anything ringing
+    void UpdateVolumeKeys();
 private:
     CClockView();
     void ConstructL(RFs& aFs);
@@ -132,6 +142,7 @@ private:
     void Frame();
     void Render();
     void RenderTopBar(TUiPainter& aP, CScreen* aS);
+    void NowText(TDes& aOut);
     void RenderTabs(TUiPainter& aP);
     void RenderFab(TUiPainter& aP);
     void RenderPicker(TUiPainter& aP);
@@ -150,9 +161,13 @@ private:
     // MClockObserver
     void ClockChanged();
     void ClockNote(const TDesC& aText);
+    // MVolKeyObserver
+    void VolumeKey(TInt aDir);
 
     CClock* iClock;
     CTones* iTones;
+    CVolKeys* iVol;             // the volume keys (NULL if the phone would not give them)
+    TBool iVolOn;               // RetroClock has them now
     TSize iSize;
     CUiCanvas* iBack;
     CUiCanvas* iFontCanvas;

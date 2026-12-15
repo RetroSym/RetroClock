@@ -1,6 +1,6 @@
 // preview: draws RetroClock's real screens on a PC (see hsym.h). Usage:
 //   preview OUTDIR cmd... where cmd is: tab N | tap X Y | drag X1 Y1 X2 Y2 | wait MS |
-//   shot NAME | h24 | demo (sample alarms, cities, timers, laps)
+//   vol +1/-1 (a volume key) | shot NAME | h24 | demo (sample alarms, cities, timers, laps)
 #include "hgfx.h"
 #define private public
 #define protected public
@@ -63,6 +63,7 @@ int main(int argc, char** argv)
         else if (c == "h24") v->S().h24 = true;
         else if (c == "ring") { v->AlarmRinging(v->S().alarms[atoi(argv[++i])].id); Settle(v); }
         else if (c == "snz") { gl::Alarm& a = v->S().alarms[atoi(argv[++i])]; TInt64 t = v->iClock->NowLocal() + 60 * atoi(argv[++i]); a.snoozeUntil = t - t % 60; v->ClockChanged(); }
+        else if (c == "vol") { v->VolumeKey(atoi(argv[++i])); Settle(v); }
         else if (c == "tab") { v->SetTab(atoi(argv[++i])); Settle(v); }
         else if (c == "tap") { int x = atoi(argv[++i]), y = atoi(argv[++i]); Pointer(v, TPointerEvent::EButton1Down, x, y); Advance(80000); Pointer(v, TPointerEvent::EButton1Up, x, y); Settle(v); }
         else if (c == "drag") { int x1 = atoi(argv[++i]), y1 = atoi(argv[++i]), x2 = atoi(argv[++i]), y2 = atoi(argv[++i]);

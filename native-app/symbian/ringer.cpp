@@ -7,13 +7,12 @@
 #include "../core/sounds.h"
 #include "../core/clock.h"
 
-// S60 audio policy values (AudioPreference.h) for the alarm clock's audio type, tried when
-// ordinary audio is refused
-const TInt KAlarmPriority = 95;             // KAudioPriorityAlarm
-const TInt KPreviewPriority = 60;           // KAudioPriorityPreview
-const TUint KAlarmClockPref = 0x01220001;   // KAudioPrefAlarmClock
 const TInt KStepUs = 250000;
 const TInt64 KPreviewMaxUs = 10000000;
+const TInt64 KOpenMaxUs = 5000000;          // an open that takes longer counts as failed
+const TInt64 KBeepReadyMaxUs = 3000000;
+const TInt KBeepAfter = 2;                  // failed tries before the beeper joins in
+const TInt KChimeAfter = 2;                 // failed tries of a song before the chime
 
 static TInt64 NowUs()
     {
@@ -22,9 +21,9 @@ static TInt64 NowUs()
     return t.Int64();
     }
 
-CRinger* CRinger::NewL()
+CRinger* CRinger::NewL(RFs& aFs)
     {
-    CRinger* self = new (ELeave) CRinger;
+    CRinger* self = new (ELeave) CRinger(aFs);
     CleanupStack::PushL(self);
     self->ConstructL();
     CleanupStack::Pop(self);
@@ -75,84 +74,130 @@ void CRinger::Begin(TMode aMode, const TDesC& aTone, TInt aVolume, TBool aRising
     char u[gl::kToneCap];
     UiToUtf8(aTone, u, sizeof(u));
     iSound = gl::soundIndex(u);
-    iVolume = aVolume;
+    iVolume = Max(1, Min(10, aVolume));
     iRising = aRising;
     iVibrate = aVibrate;
-    iAlarmType = EFalse;
-    iPending = ENothing;
+    iFails = 0;
+    iRetryUs = 0;
+    iBeepRetryUs = 0;
+    iEnd = EFalse;
     iStartUs = NowUs();
-    UiLog(_L("ring %d: %S (sound %d) vol %d rising %d vib %d"), (TInt)aMode, &iTone, iSound, aVolume, aRising, aVibrate);
+    UiLog(_L("ring %d: %S (sound %d) vol %d rising %d vib %d"), (TInt)aMode, &iTone, iSound, iVolume, aRising, aVibrate);
     if (!iSilent) Open();
     iStep->Start(KStepUs, KStepUs, TCallBack(StepCb, this));
     if (iVibrate && iVibra) iPulse->Start(0, 1600000, TCallBack(PulseCb, this));
+    }
+
+// "E:\private\E7A3D50C\sounds\bell.wav", on the drive RetroClock is installed on
+TBool CRinger::SoundFile(TInt aSound, TDes& aPath)
+    {
+    TFileName priv;
+    if (iFs.PrivatePath(priv) != KErrNone) return EFalse;
+    TFileName me = RProcess().FileName();
+    TParsePtrC exe(me);
+    TBuf<32> name;
+    UiUtf8(gl::soundFile(aSound), name);
+    if (!name.Length()) return EFalse;
+    aPath.Copy(exe.Drive());
+    aPath.Append(priv);
+    aPath.Append(_L("sounds\\"));
+    aPath.Append(name);
+    TEntry e;
+    return iFs.Entry(aPath, e) == KErrNone && e.iSize > 44;
     }
 
 // opening is asynchronous: playing starts in MapcInitComplete
 void CRinger::Open()
     {
     ClosePlayer();
-    TInt prio = iAlarmType ? (iMode == EPreview ? KPreviewPriority : KAlarmPriority) : EMdaPriorityNormal;
-    TMdaPriorityPreference pref = iAlarmType ? (TMdaPriorityPreference)KAlarmClockPref
-                                             : EMdaPriorityPreferenceTimeAndQuality;
     TInt err = KErrNone;
+    iOpening = ETrue;
+    iOpenUs = NowUs();
     if (iSound >= 0)
         {
-        if (iWavSound != iSound)
+        TFileName f;
+        if (SoundFile(iSound, f))
+            TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewFilePlayerL(f, *this));
+        else
             {
-            delete iWav;
-            iWav = NULL;
-            iWavSound = -1;
-            TInt n = gl::soundSize(iSound);
-            iWav = HBufC8::New(n);
-            if (!iWav) err = KErrNoMemory;
-            else
+            // no installed file: make the sound in code (slow the first time, then kept)
+            if (iWavSound != iSound)
                 {
-                TPtr8 p = iWav->Des();
-                p.SetLength(n);
-                gl::soundWav(iSound, (gl::u8*)p.Ptr(), n);
-                iWavSound = iSound;
+                delete iWav;
+                iWav = NULL;
+                iWavSound = -1;
+                TInt n = gl::soundSize(iSound);
+                iWav = HBufC8::New(n);
+                if (!iWav) err = KErrNoMemory;
+                else
+                    {
+                    TPtr8 p = iWav->Des();
+                    p.SetLength(n);
+                    gl::soundWav(iSound, (gl::u8*)p.Ptr(), n);
+                    iWavSound = iSound;
+                    }
                 }
+            if (err == KErrNone)
+                TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewDesPlayerReadOnlyL(*iWav, *this));
             }
-        if (err == KErrNone)
-            TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewDesPlayerReadOnlyL(*iWav, *this, prio, pref));
         }
     else
-        {
-        TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewFilePlayerL(iTone, *this, prio, pref));
-        }
+        TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewFilePlayerL(iTone, *this));
     if (err != KErrNone)
         {
         iPlayer = NULL;
-        UiLog(_L("ringer: open %d (sound %d, alarm type %d)"), err, iSound, iAlarmType);
         Failed(err);
         }
     }
 
-// the ways to play, in order: ordinary audio, the alarm clock's audio type, then (not for a
-// preview) the chime the same two ways, then beeps
+// never deletes the player (this may be inside its callback): Step closes it and tries again
 void CRinger::Failed(TInt aError)
     {
-    UiLog(_L("ringer: failed %d (sound %d, alarm type %d, mode %d)"), aError, iSound, iAlarmType, (TInt)iMode);
-    if (!iAlarmType) { iAlarmType = ETrue; iPending = EReopen; return; }
-    if (iMode == EPreview) { iPending = EEnd; return; }
-    if (iSound != 0) { iSound = 0; iAlarmType = EFalse; iPending = EReopen; return; }
-    iPending = EBeep;
+    iOpening = EFalse;
+    iReady = EFalse;
+    iFails++;
+    UiLog(_L("ringer: failed %d (sound %d, try %d, mode %d)"), aError, iSound, iFails, (TInt)iMode);
+    if (iMode == EPreview)
+        {
+        if (iFails >= 2) { iEnd = ETrue; return; }
+        iRetryUs = NowUs() + 300000;
+        return;
+        }
+    // a song or sound file that won't play: the chime instead
+    if (iSound < 0 && (aError == KErrNotFound || aError == KErrPathNotFound || aError == KErrNotSupported
+                       || aError == KErrCorrupt || iFails >= KChimeAfter))
+        iSound = 0;
+    TInt64 wait = iFails == 1 ? 500000 : (iFails == 2 ? 1000000 : 3000000);
+    iRetryUs = NowUs() + wait;
     }
 
-void CRinger::Beep()
+void CRinger::StartBeep()
     {
-    ClosePlayer();
     if (iBeeper) return;
-    TRAPD(err, iBeeper = CMdaAudioToneUtility::NewL(*this, NULL, EMdaPriorityNormal, EMdaPriorityPreferenceTimeAndQuality));
+    iBeepReady = EFalse;
+    iBeepUs = NowUs();
+    TRAPD(err, iBeeper = CMdaAudioToneUtility::NewL(*this));
     UiLog(_L("ringer: beeper %d"), err);
-    if (err != KErrNone) { iBeeper = NULL; return; }
+    if (err != KErrNone) { iBeeper = NULL; iBeepRetryUs = NowUs() + 3000000; return; }
     iBeeper->PrepareToPlayTone(1760, TTimeIntervalMicroSeconds(250000));
+    }
+
+void CRinger::StopBeep()
+    {
+    if (!iBeeper) return;
+    if (iBeepReady) iBeeper->CancelPlay();
+    else iBeeper->CancelPrepare();
+    delete iBeeper;
+    iBeeper = NULL;
+    iBeepReady = EFalse;
     }
 
 void CRinger::MatoPrepareComplete(TInt aError)
     {
     UiLog(_L("ringer: beeper ready %d"), aError);
-    if (!iOn || !iBeeper || aError != KErrNone) return;
+    if (!iOn || !iBeeper) return;
+    if (aError != KErrNone) { iBeepRetryUs = NowUs() + 2000000; return; }   // Step deletes it
+    iBeepReady = ETrue;
     iBeeper->SetVolume(Max(1, iBeeper->MaxVolume() * iVolume / 10));
     iBeeper->SetRepeats(KMdaRepeatForever, TTimeIntervalMicroSeconds(350000));
     iBeeper->Play();
@@ -161,6 +206,9 @@ void CRinger::MatoPrepareComplete(TInt aError)
 void CRinger::MatoPlayComplete(TInt aError)
     {
     UiLog(_L("ringer: beeper end %d"), aError);
+    if (!iOn || !iBeeper) return;
+    iBeepReady = EFalse;
+    iBeepRetryUs = NowUs() + 1000000;           // Step deletes it and starts it again
     }
 
 void CRinger::ClosePlayer()
@@ -173,6 +221,7 @@ void CRinger::ClosePlayer()
         iPlayer = NULL;
         }
     iReady = EFalse;
+    iOpening = EFalse;
     }
 
 void CRinger::Stop()
@@ -180,14 +229,25 @@ void CRinger::Stop()
     iStep->Cancel();
     iPulse->Cancel();
     ClosePlayer();
-    if (iBeeper)
-        {
-        iBeeper->CancelPlay();
-        delete iBeeper;
-        iBeeper = NULL;
-        }
+    StopBeep();
     if (iVibra && iOn && iVibrate) { TRAP_IGNORE(iVibra->StopVibraL()); }
     iOn = EFalse;
+    }
+
+void CRinger::SetVolume(TInt aVolume)
+    {
+    iVolume = Max(1, Min(10, aVolume));
+    iRising = EFalse;                           // set by hand: no more rising
+    ApplyVolume();
+    if (iBeeper && iBeepReady) iBeeper->SetVolume(Max(1, iBeeper->MaxVolume() * iVolume / 10));
+    }
+
+TInt CRinger::Level() const
+    {
+    if (!iRising) return iVolume;
+    TInt64 ms = (NowUs() - iStartUs) / 1000;
+    TInt v = gl::ringVolume(iVolume, ETrue, ms, 1000);  // out of 1000
+    return Max(1, (v + 99) / 100);
     }
 
 void CRinger::ApplyVolume()
@@ -206,9 +266,27 @@ TInt CRinger::StepCb(TAny* aSelf)
 void CRinger::Step()
     {
     if (!iOn) return;
-    if (iPending == EEnd || (iMode == EPreview && NowUs() - iStartUs > KPreviewMaxUs)) { Stop(); return; }
-    if (iPending == EReopen) { iPending = ENothing; Open(); return; }
-    if (iPending == EBeep) { iPending = ENothing; Beep(); return; }
+    TInt64 now = NowUs();
+    if (iEnd || (iMode == EPreview && now - iStartUs > KPreviewMaxUs)) { Stop(); return; }
+    if (iOpening && now - iOpenUs > KOpenMaxUs) Failed(KErrTimedOut);
+    if (iRetryUs && now >= iRetryUs)
+        {
+        iRetryUs = 0;
+        Open();
+        }
+    // the beeper: joins in after a few failed tries, goes when the sound plays
+    if (iMode != EPreview && !iSilent)
+        {
+        TBool want = !iReady && iFails >= KBeepAfter;
+        if (!want) StopBeep();
+        else
+            {
+            TBool stuck = iBeeper && !iBeepReady && (iBeepRetryUs || now - iBeepUs > KBeepReadyMaxUs);
+            if (stuck) { StopBeep(); if (!iBeepRetryUs) iBeepRetryUs = now + 2000000; }
+            if (!iBeeper && now >= iBeepRetryUs) { iBeepRetryUs = 0; StartBeep(); }
+            }
+        }
+    if (iReady && iFails && now - iPlayUs > 5000000) iFails = 0;   // playing well again
     if (iRising) ApplyVolume();
     }
 
@@ -221,22 +299,25 @@ TInt CRinger::PulseCb(TAny* aSelf)
 
 void CRinger::MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& /*aDuration*/)
     {
-    UiLog(_L("ringer: opened %d (sound %d, alarm type %d)"), aError, iSound, iAlarmType);
-    if (!iOn) return;
+    UiLog(_L("ringer: opened %d (sound %d, try %d)"), aError, iSound, iFails + 1);
+    if (!iOn || !iOpening) return;
+    iOpening = EFalse;
     if (aError != KErrNone) { Failed(aError); return; }
     iReady = ETrue;
+    iPlayUs = NowUs();
     ApplyVolume();
-    UiLog(_L("ringer: playing, volume %d of %d"), iPlayer->MaxVolume() > 0 ? gl::ringVolume(iVolume, iRising, 0, iPlayer->MaxVolume()) : 0, iPlayer->MaxVolume());
+    UiLog(_L("ringer: playing, volume %d of %d"), gl::ringVolume(iVolume, iRising, 0, iPlayer->MaxVolume()), iPlayer->MaxVolume());
     if (iMode != EPreview) iPlayer->SetRepeats(KMdaRepeatForever, TTimeIntervalMicroSeconds(0));
     iPlayer->Play();
     }
 
 void CRinger::MapcPlayComplete(TInt aError)
     {
-    UiLog(_L("ringer: play end %d (sound %d, alarm type %d)"), aError, iSound, iAlarmType);
+    UiLog(_L("ringer: play end %d (sound %d)"), aError, iSound);
     if (!iOn) return;
+    // the phone stopped it (another sound, the keylock, a call): try again in a moment
     if (aError != KErrNone) { Failed(aError); return; }
-    if (iMode == EPreview) { iPending = EEnd; return; }
-    // the loop ended (another sound took the speaker): carry on
+    if (iMode == EPreview) { iEnd = ETrue; return; }
+    // the loop ended: carry on
     if (iReady) iPlayer->Play();
     }

@@ -55,6 +55,16 @@ public:
     void Touch(TInt aType, const TPoint& aPt, TInt64 aT);
     void TimePicked(TInt aId, TInt aHh, TInt aMm);
     void TextEntered(TInt aId, const TDesC& aText);
+    // the volume keys set this alarm's volume (kept when it is saved)
+    TBool WantsVolumeKeys() const { return ETrue; }
+    TBool VolumeKey(TInt aDir)
+        {
+        iA.volume = Max(1, Min(10, iA.volume + aDir));
+        TBuf<32> t;
+        t.Format(_L("Alarm volume %d"), iA.volume);
+        iView.Toast(t);
+        return ETrue;
+        }
 private:
     struct TLay
         {
@@ -307,6 +317,87 @@ void CAlarmEditor::TextEntered(TInt /*aId*/, const TDesC& aText)
     }
 
 // ------------------------------------------------------------------ alarm sound
+// ---- shared by the sound page and the song lists
+// a song list (RetroYTM's local music): aGroups lists the artists, albums or folders (aBy),
+// else songs: all of them (aBy < 0) or those of group aName
+CScreen* NewSongsPageL(CClockView& aView, Alarm& aAlarm, TBool aGroups, TInt aBy, const TDesC& aName,
+                       const TDesC& aTitle);
+
+TBool ToneIs(const Alarm& aA, const TDesC& aTone)
+    {
+    TFileName cur;
+    Utf8(aA.tone, cur);
+    return cur.CompareF(aTone) == 0;
+    }
+
+// plays the alarm's sound at its volume (nothing for silent)
+void PlayTone(CClockView& v, const Alarm& aA)
+    {
+    CTones& t = v.Tones();
+    TFileName cur;
+    Utf8(aA.tone, cur);
+    if (cur.Compare(_L("-")) == 0) { t.StopPreview(); return; }
+    t.Preview(cur, aA.volume);
+    v.StartVolumeKeys();
+    }
+
+// a tap on a sound: choose it and play it; a second tap on the one playing stops it
+void TapTone(CClockView& v, Alarm& aA, const TDesC& aTone)
+    {
+    CTones& t = v.Tones();
+    if (t.Previewing(aTone)) { t.StopPreview(); return; }
+    UiToUtf8(aTone, aA.tone, sizeof(aA.tone));
+    PlayTone(v, aA);
+    }
+
+// the volume keys: the alarm's volume, heard at once
+TBool ToneVolumeKey(CClockView& v, Alarm& aA, TInt aDir)
+    {
+    aA.volume = Max(1, Min(10, aA.volume + aDir));
+    CTones& t = v.Tones();
+    if (t.Previewing()) t.SetPreviewVolume(aA.volume);
+    else PlayTone(v, aA);
+    return ETrue;
+    }
+
+// a row of a sound list: a round button with an icon (pause while it plays), the name, a
+// line under it, and on the right a tick (the chosen sound) or an arrow (opens a list)
+enum { KRowNone = 0, KRowCheck, KRowChevron };
+void SoundRow(TUiPainter& aP, CClockView& v, TInt aW, TInt y, TBool aPressed, TBool aPlaying, TInt aIcon,
+              const TDesC& aName, const TDesC& aSub, TInt aRight)
+    {
+    TRect r(0, y, aW, y + v.U(60));
+    if (aPressed) aP.Rect(r.iTl.iX, r.iTl.iY, r.iBr.iX, r.iBr.iY, KUiCard);
+    TInt cy = r.Center().iY;
+    aP.Circle(v.U(44), cy, v.U(20), aPlaying ? KUiAcc : KUiCard2);
+    aP.Icon(aPlaying ? EIcPause : aIcon, v.U(44), cy, v.U(18), aPlaying ? KUiOnAcc : KUiFg);
+    if (aSub.Length())
+        {
+        aP.TextFit(v.U(80), cy - v.U(20), aName, KUiFg, v.U(16), aW - v.U(140));
+        aP.TextFit(v.U(80), cy + v.U(2), aSub, KUiSub, v.U(13), aW - v.U(140));
+        }
+    else
+        aP.TextFit(v.U(80), cy - v.U(10), aName, KUiFg, v.U(16), aW - v.U(140));
+    if (aRight == KRowCheck) aP.Icon(EIcCheck, aW - v.U(36), cy, v.U(20), KUiAcc);
+    else if (aRight == KRowChevron) aP.Icon(EIcChevron, aW - v.U(36), cy, v.U(16), KUiSub);
+    }
+
+// what a song row shows under the title: the artist, else its folder
+void SongSub(CTones& t, TInt aIdx, TInt aSkip, TDes& aOut)
+    {
+    aOut.Zero();
+    TPtrC artist = t.Artist(aIdx), album = t.Album(aIdx);
+    if (aSkip != CTones::EByArtist && artist.Length()) aOut.Copy(artist.Left(aOut.MaxLength()));
+    else if (aSkip != CTones::EByAlbum && album.Length()) aOut.Copy(album.Left(aOut.MaxLength()));
+    if (aOut.Length() || aSkip == CTones::EByFolder) return;
+    const TDesC& path = t.Path(aIdx);
+    TInt end = path.LocateReverse('\\');
+    if (end <= 0) return;
+    TPtrC dir = path.Left(end);
+    TPtrC last = dir.Mid(dir.LocateReverse('\\') + 1);
+    if (last.Length() && last.Right(1).Compare(_L(":")) != 0) aOut.Copy(last.Left(aOut.MaxLength()));
+    }
+
 // The volume and "gradually increase" stay at the top; the sounds scroll under them.
 // Tapping a sound chooses it and plays it at the chosen volume; tapping it again stops it.
 class CSoundPage : public CListScreen
@@ -314,12 +405,14 @@ class CSoundPage : public CListScreen
 public:
     CSoundPage(CClockView& aView, Alarm& aAlarm)
         : CListScreen(aView), iA(aAlarm), iPressed(KHitNone), iShown(EFalse), iSearching(EFalse),
-          iClipTop(0), iClipBottom(0x7fffffff), iPanel(EFalse), iPanelPress(0) {}
+          iClipTop(0), iClipBottom(0x7fffffff), iPanel(EFalse), iPanelPress(0), iNavGen(-1) {}
     ~CSoundPage() { iView.Tones().StopPreview(); }
     void Title(TDes& aOut) const { aOut.Copy(_L("Alarm sound")); }
     TBool Page() const { return ETrue; }
     void Draw(TUiPainter& aP, const TRect& aArea);
     void Touch(TInt aType, const TPoint& aPt, TInt64 aT);
+    TBool VolumeKey(TInt aDir);
+    TBool WantsVolumeKeys() const { return ETrue; }
     TBool Animate(TInt64 aNow)
         {
         TBool more = CListScreen::Animate(aNow);
@@ -327,9 +420,10 @@ public:
         TBool p = iView.Tones().Previewing();
         if (p != iShown) { iShown = p; more = ETrue; }
         // the song search adds rows as it finds them
-        TBool s = iView.Tones().Searching();
+        TBool s = iView.Tones().Searching() || iView.Tones().Tagging();
         if (s != iSearching) { iSearching = s; more = ETrue; }
-        return more || p || s;
+        if (iView.Tones().Gen() != iNavGen) more = ETrue;
+        return more || p;
         }
 protected:
     TInt ContentHeight(TInt aW) { TInt hit; return Layout(NULL, aW, 0, NULL, hit); }
@@ -348,7 +442,9 @@ protected:
         }
     void Tap(const TPoint& aPt);
 private:
-    enum { KHitNone = -9, KHitSilent = -3, KHitSound = -100 };    // KHitSound - n: built-in sound n
+    enum { KHitNone = -9, KHitSilent = -3, KHitSound = -100,       // KHitSound - n: built-in sound n
+           KHitNav = -50 };                                         // KHitNav - k: All songs, Artists, Albums, Folders
+    void NavCounts();
     enum { KPanelSlider = 1, KPanelRising };
     struct TPanel { TRect box, track, slider, rising, toggle; };
     void PanelLayout(const TRect& aArea, TPanel& k) const;
@@ -373,7 +469,36 @@ private:
     TRect iFull;                // the page's area (the panel, then the list)
     TBool iPanel;               // the finger went down on the panel
     TInt iPanelPress;
+    TInt iNavGen;               // the songs' counts below are for this CTones::Gen()
+    TInt iNav[4];               // songs, artists, albums, folders
+    TInt64 iNavAt;
     };
+
+// how many songs, artists, albums and folders (again when the songs change, at most once a second)
+void CSoundPage::NavCounts()
+    {
+    CTones& t = iView.Tones();
+    if (t.Gen() == iNavGen) return;
+    TInt64 now = iView.Now();
+    if (iNavGen >= 0 && now - iNavAt < 1000000) return;
+    iNavGen = t.Gen();
+    iNavAt = now;
+    iNav[0] = t.Songs();
+    for (TInt k = 0; k < 3; k++)
+        {
+        RPointerArray<HBufC> names;
+        RArray<TInt> counts;
+        t.Groups((CTones::TGroup)k, names, counts);
+        iNav[k + 1] = names.Count();
+        names.ResetAndDestroy();
+        counts.Close();
+        }
+    }
+
+TBool CSoundPage::VolumeKey(TInt aDir)
+    {
+    return ToneVolumeKey(iView, iA, aDir);
+    }
 
 void CSoundPage::PanelLayout(const TRect& aArea, TPanel& k) const
     {
@@ -523,22 +648,61 @@ TInt CSoundPage::Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, 
     if (Visible(aP, y)) ToneRow(aP, aW, y, KHitSilent, _L("-"), _L("Silent (vibrate only)"), EIcVibrate);
     if (aHit && aHit->iY >= y - aTop && aHit->iY < y - aTop + rh) aOut = KHitSilent;
     y += rh + v.U(8);
-    // songs, your sounds, the phone's sounds
-    static const CTones::TKind KOrder[3] = { CTones::ESong, CTones::EYours, CTones::EPhone };
-    for (TInt pass = 0; pass < 3; pass++)
+    // songs: the one chosen, then the lists (as RetroYTM's local music)
+    NavCounts();
+    TBuf<40> st(_L("Songs on this phone"));
+    y = Section(aP, y, st);
+    TFileName cur;
+    Utf8(iA.tone, cur);
+    for (TInt i = 0; i < t.Count(); i++)
         {
-        CTones::TKind kind = KOrder[pass];
+        if (t.Kind(i) != CTones::ESong || t.Path(i).CompareF(cur) != 0) continue;
+        if (Visible(aP, y))
+            {
+            TBuf<KMaxFileName> nm;
+            TBuf<80> sub;
+            t.Name(i, nm);
+            SongSub(t, i, -1, sub);
+            SoundRow(*aP, v, aW, y, iPressY >= 0 && iPressed == i, t.Previewing(t.Path(i)), EIcMusic, nm, sub, KRowCheck);
+            }
+        if (aHit && aHit->iY >= y - aTop && aHit->iY < y - aTop + rh) aOut = i;
+        y += rh;
+        break;
+        }
+    static const TInt KNavIcon[4] = { EIcMusic, EIcPerson, EIcAlbum, EIcFolder };
+    for (TInt k = 0; k < 4; k++)
+        {
+        if (Visible(aP, y))
+            {
+            _LIT(KN0, "All songs"); _LIT(KN1, "Artists"); _LIT(KN2, "Albums"); _LIT(KN3, "Folders");
+            const TDesC* names[4] = { &KN0, &KN1, &KN2, &KN3 };
+            _LIT(KU0, " songs"); _LIT(KU1, " artists"); _LIT(KU2, " albums"); _LIT(KU3, " folders");
+            const TDesC* units[4] = { &KU0, &KU1, &KU2, &KU3 };
+            TBuf<40> sub;
+            sub.AppendNum(iNav[k]);
+            sub.Append(*units[k]);
+            if (iNav[k] == 1) sub.SetLength(sub.Length() - 1);     // "1 song"
+            SoundRow(*aP, v, aW, y, iPressY >= 0 && iPressed == KHitNav - k, EFalse, KNavIcon[k], *names[k], sub, KRowChevron);
+            }
+        if (aHit && aHit->iY >= y - aTop && aHit->iY < y - aTop + rh) aOut = KHitNav - k;
+        y += rh;
+        }
+    if (t.Searching() || t.Tagging() || !iNav[0])
+        {
+        if (aP) aP->Text(v.U(24), y + v.U(8), t.Searching() ? _L("Looking for songs on the phone...")
+                                     : (t.Tagging() ? _L("Reading artists and albums...") : _L("No songs found on the phone")),
+                         KUiDim, v.U(15));
+        y += v.U(44);
+        }
+    y += v.U(8);
+    // your sounds, the phone's sounds
+    for (TInt pass = 0; pass < 2; pass++)
+        {
+        CTones::TKind kind = pass == 0 ? CTones::EYours : CTones::EPhone;
         TInt count = 0;
         for (TInt i = 0; i < t.Count(); i++) if (t.Kind(i) == kind) count++;
-        if (!count && kind != CTones::ESong) continue;
-        if (kind == CTones::ESong)
-            {
-            TBuf<40> title(_L("Songs"));
-            if (count) { title.Append(_L(" (")); title.AppendNum(count); title.Append(')'); }
-            y = Section(aP, y, title);
-            }
-        else
-            y = Section(aP, y, kind == CTones::EYours ? _L("Your sounds") : _L("Phone sounds"));
+        if (!count) continue;
+        y = Section(aP, y, kind == CTones::EYours ? _L("Your sounds") : _L("Phone sounds"));
         for (TInt i = 0; i < t.Count(); i++)
             {
             if (t.Kind(i) != kind) continue;
@@ -546,30 +710,10 @@ TInt CSoundPage::Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, 
                 {
                 TBuf<KMaxFileName> nm;
                 t.Name(i, nm);
-                // a song shows its folder (often the artist or album) under its name
-                TPtrC sub(KNullDesC);
-                if (kind == CTones::ESong)
-                    {
-                    const TDesC& path = t.Path(i);
-                    TInt end = path.LocateReverse('\\');
-                    if (end > 0)
-                        {
-                        TPtrC dir = path.Left(end);
-                        TInt start = dir.LocateReverse('\\');
-                        sub.Set(dir.Mid(start + 1));
-                        if (start < 0 || sub.Length() == 0 || sub.Right(1).Compare(_L(":")) == 0) sub.Set(KNullDesC);
-                        }
-                    }
-                ToneRow(aP, aW, y, i, t.Path(i), nm, kind == CTones::ESong ? EIcPlay : EIcBell, sub);
+                ToneRow(aP, aW, y, i, t.Path(i), nm, EIcBell);
                 }
             if (aHit && aHit->iY >= y - aTop && aHit->iY < y - aTop + rh) aOut = i;
             y += rh;
-            }
-        if (kind == CTones::ESong && (t.Searching() || !count))
-            {
-            if (aP) aP->Text(v.U(24), y + v.U(8), t.Searching() ? _L("Looking for songs on the phone...")
-                                                               : _L("No songs found on the phone"), KUiDim, v.U(15));
-            y += v.U(44);
             }
         y += v.U(8);
         }
@@ -579,6 +723,7 @@ TInt CSoundPage::Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, 
 void CSoundPage::ToneFor(TInt aHit, TDes& aTone) const
     {
     aTone.Zero();
+    if (aHit <= KHitNav && aHit > KHitNav - 4) return;
     if (aHit == KHitSilent) aTone.Copy(_L("-"));
     else if (aHit <= KHitSound) UiUtf8(gl::soundTone(KHitSound - aHit), aTone);
     else aTone.Copy(iView.Tones().Path(aHit));
@@ -591,11 +736,7 @@ void CSoundPage::Choose(const TDesC& aTone)
 
 void CSoundPage::PlayChosen()
     {
-    CTones& t = iView.Tones();
-    TFileName cur;
-    Utf8(iA.tone, cur);
-    if (cur.Compare(_L("-")) == 0) { t.StopPreview(); return; }
-    t.Preview(cur, iA.volume);
+    PlayTone(iView, iA);
     }
 
 void CSoundPage::Tap(const TPoint& aPt)
@@ -605,6 +746,18 @@ void CSoundPage::Tap(const TPoint& aPt)
     iPressed = KHitNone;
     CTones& t = iView.Tones();
     if (hit == KHitNone) { iView.Redraw(); return; }
+    if (hit <= KHitNav && hit > KHitNav - 4)
+        {
+        // a song list
+        TInt k = KHitNav - hit;
+        _LIT(KN0, "All songs"); _LIT(KN1, "Artists"); _LIT(KN2, "Albums"); _LIT(KN3, "Folders");
+        const TDesC* names[4] = { &KN0, &KN1, &KN2, &KN3 };
+        CScreen* page = NULL;
+        TRAPD(err, page = NewSongsPageL(iView, iA, k > 0, k - 1, KNullDesC, *names[k]));
+        if (err == KErrNone) iView.Push(page);
+        iView.Redraw();
+        return;
+        }
     TFileName tone;
     ToneFor(hit, tone);
     if (hit != KHitSilent && t.Previewing(tone))
@@ -620,6 +773,176 @@ void CSoundPage::Tap(const TPoint& aPt)
             }
         }
     iView.Redraw();
+    }
+
+// A song list, as RetroYTM's local music: the artists, albums or folders (a tap opens that
+// group's songs), or songs (a tap chooses one for the alarm and plays it, a second tap stops it).
+// The lists fill in while the songs are found and their tags are read.
+class CSongsPage : public CListScreen
+    {
+public:
+    CSongsPage(CClockView& aView, Alarm& aAlarm, TBool aGroups, TInt aBy)
+        : CListScreen(aView), iA(aAlarm), iGroups(aGroups), iBy(aBy), iGen(-1), iPressed(-1), iShown(EFalse) {}
+    ~CSongsPage()
+        {
+        iNames.ResetAndDestroy();
+        iCounts.Close();
+        iSongs.Close();
+        iView.Tones().StopPreview();
+        }
+    void SetL(const TDesC& aName, const TDesC& aTitle)
+        {
+        iName.Copy(aName.Left(iName.MaxLength()));
+        iTitle.Copy(aTitle.Left(iTitle.MaxLength()));
+        }
+    void Title(TDes& aOut) const { aOut.Copy(iTitle.Left(aOut.MaxLength())); }
+    TBool Page() const { return ETrue; }
+    TBool VolumeKey(TInt aDir) { return ToneVolumeKey(iView, iA, aDir); }
+    TBool WantsVolumeKeys() const { return ETrue; }
+    TBool Animate(TInt64 aNow)
+        {
+        TBool more = CListScreen::Animate(aNow);
+        TBool p = iView.Tones().Previewing();
+        if (p != iShown) { iShown = p; more = ETrue; }
+        if (iView.Tones().Gen() != iGen) more = ETrue;
+        return more || p;
+        }
+protected:
+    TInt ContentHeight(TInt /*aW*/)
+        {
+        Update();
+        TInt n = iGroups ? iNames.Count() : iSongs.Count();
+        return iView.U(8) + n * iView.U(60) + iView.U(60);
+        }
+    void DrawList(TUiPainter& aP, TInt aW, TInt aTop, const TRect& aArea);
+    void Pressed(const TPoint& aPt) { iPressed = RowAt(aPt); }
+    void Tap(const TPoint& aPt);
+private:
+    void Update();
+    TInt RowAt(const TPoint& aPt) const
+        {
+        TInt r = (aPt.iY - iView.U(8)) / iView.U(60);
+        TInt n = iGroups ? iNames.Count() : iSongs.Count();
+        return aPt.iY >= iView.U(8) && r < n ? r : -1;
+        }
+    Alarm& iA;
+    TBool iGroups;
+    TInt iBy;                   // CTones::TGroup; songs of every group: -1
+    TFileName iName;            // the group whose songs these are
+    TBuf<64> iTitle;
+    RPointerArray<HBufC> iNames;    // the groups
+    RArray<TInt> iCounts;
+    RArray<TInt> iSongs;            // the songs (CTones indexes)
+    TInt iGen;
+    TInt64 iAt;
+    TInt iPressed;
+    TBool iShown;
+    };
+
+// the list again when the songs change (at most once a second while they are being read)
+void CSongsPage::Update()
+    {
+    CTones& t = iView.Tones();
+    if (t.Gen() == iGen) return;
+    TInt64 now = iView.Now();
+    if (iGen >= 0 && now - iAt < 1000000) return;
+    iGen = t.Gen();
+    iAt = now;
+    iNames.ResetAndDestroy();
+    iCounts.Reset();
+    iSongs.Reset();
+    if (iGroups) t.Groups((CTones::TGroup)iBy, iNames, iCounts);
+    else t.SongList(iSongs, iBy, iName);
+    }
+
+void CSongsPage::DrawList(TUiPainter& aP, TInt aW, TInt aTop, const TRect& aArea)
+    {
+    Update();
+    CClockView& v = iView;
+    CTones& t = v.Tones();
+    TInt rh = v.U(60);
+    TInt y = aTop + v.U(8);
+    TInt n = iGroups ? iNames.Count() : iSongs.Count();
+    // only the rows on screen
+    TInt first = Max(0, (aArea.iTl.iY - y) / rh);
+    for (TInt r = first; r < n; r++)
+        {
+        TInt ry = y + r * rh;
+        if (ry > aArea.iBr.iY) break;
+        TBool pressed = iPressY >= 0 && iPressed == r;
+        if (iGroups)
+            {
+            const TDesC& g = *iNames[r];
+            TPtrC name(g);
+            TBuf<80> sub;
+            sub.AppendNum(iCounts[r]);
+            sub.Append(iCounts[r] == 1 ? _L(" song") : _L(" songs"));
+            if (iBy == CTones::EByFolder)
+                {
+                // "Coldplay", under it "3 songs  E:\Music"
+                TPtrC dir = g.Left(Max(0, g.Length() - 1));
+                TInt cut = dir.LocateReverse('\\');
+                if (cut >= 0 && dir.Length() > 2)
+                    {
+                    name.Set(dir.Mid(cut + 1));
+                    sub.Append(_L("  \x2022  "));
+                    sub.Append(dir.Left(Min(cut, sub.MaxLength() - sub.Length())));
+                    }
+                }
+            static const TInt KIcon[3] = { EIcPerson, EIcAlbum, EIcFolder };
+            SoundRow(aP, v, aW, ry, pressed, EFalse, KIcon[iBy], name, sub, KRowChevron);
+            }
+        else
+            {
+            TInt i = iSongs[r];
+            TBuf<KMaxFileName> nm;
+            TBuf<80> sub;
+            t.Name(i, nm);
+            SongSub(t, i, iBy, sub);
+            SoundRow(aP, v, aW, ry, pressed, t.Previewing(t.Path(i)), EIcMusic, nm, sub,
+                     ToneIs(iA, t.Path(i)) ? KRowCheck : KRowNone);
+            }
+        }
+    TInt ey = y + n * rh;
+    if (t.Searching() || t.Tagging() || !n)
+        aP.Text(v.U(24), ey + v.U(16), t.Searching() ? _L("Looking for songs on the phone...")
+                         : (t.Tagging() ? _L("Reading artists and albums...") : _L("No songs found on the phone")),
+                KUiDim, v.U(15));
+    }
+
+void CSongsPage::Tap(const TPoint& aPt)
+    {
+    TInt r = RowAt(aPt);
+    iPressed = -1;
+    if (r < 0) { iView.Redraw(); return; }
+    if (iGroups)
+        {
+        TFileName name;
+        name.Copy(iNames[r]->Left(name.MaxLength()));
+        TBuf<64> title;
+        if (iBy == CTones::EByFolder)
+            {
+            TPtrC dir = name.Left(Max(0, name.Length() - 1));
+            title.Copy(dir.Mid(dir.LocateReverse('\\') + 1).Left(title.MaxLength()));
+            if (!title.Length()) title.Copy(name.Left(title.MaxLength()));
+            }
+        else
+            title.Copy(name.Left(title.MaxLength()));
+        CScreen* page = NULL;
+        TRAPD(err, page = NewSongsPageL(iView, iA, EFalse, iBy, name, title));
+        if (err == KErrNone) iView.Push(page);
+        }
+    else
+        TapTone(iView, iA, iView.Tones().Path(iSongs[r]));
+    iView.Redraw();
+    }
+
+CScreen* NewSongsPageL(CClockView& aView, Alarm& aAlarm, TBool aGroups, TInt aBy, const TDesC& aName,
+                       const TDesC& aTitle)
+    {
+    CSongsPage* p = new (ELeave) CSongsPage(aView, aAlarm, aGroups, aBy);
+    p->SetL(aName, aTitle);
+    return p;
     }
 
 } // namespace

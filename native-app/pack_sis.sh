@@ -17,10 +17,13 @@ if [ ! -f cert/key.pem ]; then
   openssl rsa -in cert/key.pem -traditional -out cert/key.pem 2>/dev/null
 fi
 S=build/sis
-rm -rf "$S" && mkdir -p "$S/sys/bin" "$S/resource/apps" "$S/private/10003a3f/import/apps"
+rm -rf "$S" && mkdir -p "$S/sys/bin" "$S/resource/apps" "$S/private/10003a3f/import/apps" "$S/private/e7a3d50c/sounds"
 cp "$O/retroclock.exe" "$O/retroclockalarm.exe" "$S/sys/bin/"
 cp "$O/retroclock.rsc" "$O/retroclock_aif.mif" "$S/resource/apps/"
 cp "$O/retroclock_reg.rsc" "$S/private/10003a3f/import/apps/"
+# RetroClock's own alarm sounds, ready to play (made by tests/test_sounds.cpp:
+# cd tests && SOUNDS_OUT=../data/sounds sh run.sh)
+cp data/sounds/*.wav "$S/private/e7a3d50c/sounds/"
 mkdir -p dist
 "$PY" "$ENS" simplesis --uid=0xE7A3D50C --version="$VERSION" --caption="RetroClock" --vendor="RetroClock" \
   --cert=cert/cert.pem --privkey=cert/key.pem "$S" "dist/RetroClock-$VERSION.sis" </dev/null >build/simplesis.log 2>&1 \

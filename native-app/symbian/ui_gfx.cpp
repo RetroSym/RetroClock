@@ -625,6 +625,28 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         break;
     case EIcChevron:
         { TInt c[] = { -120, -330, 210, 0, -120, 330 }; p.Line(c, 3, w); break; }
+    case EIcMusic:              // two eighth notes on a beam
+        p.Dot(-250, 280, 150);
+        p.Dot(270, 200, 150);
+        p.Seg(-110, 280, -110, -280, w);
+        p.Seg(410, 200, 410, -360, w);
+        { TInt b[] = { -110, -280, 410, -360, 410, -220, -110, -140 }; p.Poly(b, 4); }
+        break;
+    case EIcPerson:
+        p.Circle(0, -190, 190, w);
+        p.ArcS(0, 420, 380, 330, 128, 256, w);
+        break;
+    case EIcAlbum:              // a disc
+        p.Circle(0, 0, 420, w);
+        p.Dot(0, 0, 90);
+        p.ArcS(0, 0, 250, 250, 150, 200, p.W(60));
+        break;
+    case EIcFolder:
+        {
+        TInt b[] = { -450, -300, -130, -300, -40, -190, 450, -190, 450, 330, -450, 330 };
+        p.Line(b, 6, w, ETrue);
+        break;
+        }
     default:
         return;
         }
