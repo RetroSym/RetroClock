@@ -2,13 +2,55 @@
 
 A clock app for the Nokia 808 PureView (Symbian Belle), in the style of a modern phone clock:
 alarms, world clock, timers, stopwatch and bedtime, on a dark theme with smooth
-(anti-aliased) shapes and its own stroked digits.
+(anti-aliased) shapes and its own stroked digits. Version 0.2.0.
 
-- Alarms are handed to the phone's own alarm service, so they ring with the app closed,
-  with the phone's alarm screen, tone and snooze.
-- Timers ring in the app (chime and vibration), with a backup alarm in the phone's alarm
-  service in case the app is closed.
-- The world clock has its own table of 246 cities with 2026 daylight-saving rules.
+## Features
+
+- **Alarms** that RetroClock rings itself: a full-screen ring page with the time, a pulsing
+  bell, and Snooze and Stop. The keylock turns off while an alarm rings.
+- **Your own sound for each alarm:** Chime, Silent (vibrate only), your own sounds from the
+  phone and memory card, and the phone's built-in tones. Tap a sound to hear it, tap again to
+  stop. Each alarm has its own volume (1 to 10), an optional rising volume, and vibrate on or off.
+- Repeat days, labels, and a snooze you can dismiss early from the alarm card.
+- Settings for snooze length, how long an alarm rings before it stops by itself, a backup
+  reminder, timer vibration and 12 or 24 hour time.
+- **World clock** with its own table of 246 cities and 2026 daylight-saving rules.
+- **Timers** that ring in the app with a chime and vibration, with a backup alarm in case the
+  app is closed.
+- **Stopwatch** with laps, and a **Bedtime** page.
+
+## Install
+
+1. Copy `RetroClock-0.2.0.sis` to the phone, for example to `E:\Install\`.
+2. Open it in the file manager and install it to the memory card. It is self-signed and needs
+   only ReadUserData and WriteUserData, which a self-signed install may use.
+3. Open RetroClock from the menu.
+
+When updating from 0.1.x, your alarms are moved over on the first start and the old entries
+in the phone's Clock app are removed.
+
+## How alarms ring
+
+Each alarm is saved in the phone's alarm service in RetroClock's own category, set so that the
+phone shows nothing for it. When it is due, the alarm service wakes RetroClock, which rings it
+with your sound and volume. A small helper program (`retroclockalarm.exe`, installed with the
+app) opens RetroClock if it is closed.
+
+## Known issues
+
+- **After the phone restarts, open RetroClock once.** A self-signed app can't start itself at
+  boot, so until you open it, alarms ring as a plain reminder note from the phone a minute
+  late (Settings > Backup reminder, on by default).
+- An alarm can't switch a powered-off phone on.
+- If two alarms are set for the same minute, only the first rings.
+- Not yet confirmed on the phone: whether sounds play in the Silent profile.
+
+## Source
 
 `native-app/` holds the code: `core/` is portable C++ with PC tests (`tests/run.sh`),
-`symbian/` is the S60 3.2 UI. See `native-app/BUILD.md` and `native-app/TEST.md`.
+`symbian/` is the S60 3.2 (Belle) UI, and `tests/preview/` renders the real UI on a PC.
+See `native-app/BUILD.md` for building and `native-app/TEST.md` for what to check on the phone.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

@@ -20,19 +20,13 @@ Paths can be overridden with SDK, TOOLS, PY and ENS in the environment.
 
 3. If the build fails, the first errors are printed and the full log is `build/fp2/build.log`.
 
-The app UID is 0xE7A3D5E1. The version is `RC_VERSION` in `symbian/app.hrh`.
-Capabilities: ReadUserData and WriteUserData only (the phone's alarm service needs them; both
-are allowed for a self-signed install).
+The app UID is 0xE7A3D5E1 and the alarm helper's (`retroclockalarm.exe`) is 0xE7A3D5E2.
+The version is `RC_VERSION` in `symbian/app.hrh`.
+Capabilities: ReadUserData and WriteUserData for the app, ReadUserData for the helper (the
+phone's alarm service needs them; both are allowed for a self-signed install).
 
-## Not yet built
-
-This first version was written and its core tested on a PC without the SDK; the Symbian code
-was only checked against stand-in headers. Things the first real build may trip on:
-
-- `KASCliCategoryClock` (the "clock alarm" category, used so alarms ring with the phone's own
-  alarm screen) is in `asshddefs.h` on later SDKs. If the 3.2 SDK lacks it, define it in
-  `clockmodel.cpp` as `const TUid KASCliCategoryClock = { 0x101F793A };`.
-- `alarmclient.lib` / `alarmshared.lib` and `hwrmvibraclient.lib` names, as in the SDK's `epoc32/release/armv5/lib`.
+Notes from the real builds: `EPOCPROCESSPRIORITY` is not supported by this SDK's bldmake, so
+the helper's .mmp leaves it out.
 
 ## Install
 
