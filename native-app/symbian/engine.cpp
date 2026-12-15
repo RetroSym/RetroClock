@@ -163,7 +163,7 @@ CFrameTimer* CFrameTimer::NewL(MFrameClient& aClient, TInt aPeriodUs)
     }
 
 CFrameTimer::CFrameTimer(MFrameClient& aClient, TInt aPeriodUs)
-    : CActive(EPriorityHigh), iClient(aClient), iPeriod(aPeriodUs)
+    : CActive(EPriorityStandard), iClient(aClient), iPeriod(aPeriodUs)   // not High: a slow frame would starve the audio callbacks
     {
     CActiveScheduler::Add(this);
     }
@@ -194,7 +194,9 @@ void CFrameTimer::Schedule()
     TInt64 now = UiNowUs();
     if (iNext < now - iPeriod) iNext = now;
     TInt64 wait = iNext - now;
-    if (wait < 1000) wait = 1000;
+    // always leave a gap between frames: with a frame slower than its period the wait was 1 ms, the
+    // timer was ready again at once and the sound player's callbacks (open, play end) never ran
+    if (wait < 8000) wait = 8000;
     iTimer.HighRes(iStatus, TTimeIntervalMicroSeconds32((TInt)wait));
     SetActive();
     }
