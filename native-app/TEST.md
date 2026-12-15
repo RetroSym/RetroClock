@@ -5,7 +5,7 @@ Look and feel
 - Tab bar: five tabs, the chosen one has a pill; switching is instant.
 - Scrolling long lists (alarms, cities, city search, laps) is smooth.
 
-Update to 0.2.3 (volume keys, songs by artist, locked alarms)
+Update to 0.2.4 (default sounds play again, volume keys only change volume, alarms ring with the screen locked)
 - Installs over 0.2.2 and keeps its alarms and settings.
 - Top bar: the time shows small at the top right of every tab and page and turns over each
   minute; it follows Settings > 24-hour time.

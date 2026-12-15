@@ -355,8 +355,7 @@ TBool ToneVolumeKey(CClockView& v, Alarm& aA, TInt aDir)
     {
     aA.volume = Max(1, Min(10, aA.volume + aDir));
     CTones& t = v.Tones();
-    if (t.Previewing()) t.SetPreviewVolume(aA.volume);
-    else PlayTone(v, aA);
+    if (t.Previewing()) t.SetPreviewVolume(aA.volume);   // heard at once; no sound is started by a key
     return ETrue;
     }
 

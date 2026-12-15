@@ -47,6 +47,7 @@ private:
     void ClosePlayer();
     void ApplyVolume();
     TBool SoundFile(TInt aSound, TDes& aPath);  // the installed WAV of a built-in sound
+    TBool LoadSoundFile(TInt aSound);           // that WAV read into iWav
     void MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& aDuration);
     void MapcPlayComplete(TInt aError);
     void MatoPrepareComplete(TInt aError);

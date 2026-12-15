@@ -7,6 +7,10 @@
 #include "../core/sounds.h"
 #include "../core/clock.h"
 
+// S60 audio policy values (AudioPreference.h) for the alarm clock's audio type: lets a ring play
+// with the screen locked (0.2.3 lost this and the sound waited for the lock to be slid open)
+const TInt KAlarmPriority = 95;             // KAudioPriorityAlarm
+const TUint KAlarmClockPref = 0x01220001;   // KAudioPrefAlarmClock
 const TInt KStepUs = 250000;
 const TInt64 KPreviewMaxUs = 10000000;
 const TInt64 KOpenMaxUs = 5000000;          // an open that takes longer counts as failed
@@ -106,6 +110,36 @@ TBool CRinger::SoundFile(TInt aSound, TDes& aPath)
     return iFs.Entry(aPath, e) == KErrNone && e.iSize > 44;
     }
 
+// the installed wav of a sound, read into memory: the audio server cannot open a file in
+// RetroClock's private folder (the open hangs), a player on a descriptor works
+TBool CRinger::LoadSoundFile(TInt aSound)
+    {
+    TFileName f;
+    if (!SoundFile(aSound, f)) return EFalse;
+    RFile file;
+    if (file.Open(iFs, f, EFileRead | EFileShareReadersOnly) != KErrNone) return EFalse;
+    TInt size = 0;
+    TBool ok = EFalse;
+    if (file.Size(size) == KErrNone && size > 44 && size < 4 * 1024 * 1024)
+        {
+        HBufC8* b = HBufC8::New(size);
+        if (b)
+            {
+            TPtr8 p = b->Des();
+            if (file.Read(p) == KErrNone && p.Length() == size)
+                {
+                delete iWav;
+                iWav = b;
+                iWavSound = aSound;
+                ok = ETrue;
+                }
+            else delete b;
+            }
+        }
+    file.Close();
+    return ok;
+    }
+
 // opening is asynchronous: playing starts in MapcInitComplete
 void CRinger::Open()
     {
@@ -113,38 +147,38 @@ void CRinger::Open()
     TInt err = KErrNone;
     iOpening = ETrue;
     iOpenUs = NowUs();
+    TBool ring = iMode != EPreview;
+    TInt prio = ring ? KAlarmPriority : EMdaPriorityNormal;
+    TMdaPriorityPreference pref = ring ? (TMdaPriorityPreference)KAlarmClockPref
+                                       : EMdaPriorityPreferenceTimeAndQuality;
     if (iSound >= 0)
         {
-        TFileName f;
-        if (SoundFile(iSound, f))
-            {
-            TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewFilePlayerL(f, *this));
-            }
-        else
+        if (iWavSound != iSound && !LoadSoundFile(iSound))
             {
             // no installed file: make the sound in code (slow the first time, then kept)
-            if (iWavSound != iSound)
+            delete iWav;
+            iWav = NULL;
+            iWavSound = -1;
+            TInt n = gl::soundSize(iSound);
+            iWav = HBufC8::New(n);
+            if (!iWav) err = KErrNoMemory;
+            else
                 {
-                delete iWav;
-                iWav = NULL;
-                iWavSound = -1;
-                TInt n = gl::soundSize(iSound);
-                iWav = HBufC8::New(n);
-                if (!iWav) err = KErrNoMemory;
-                else
-                    {
-                    TPtr8 p = iWav->Des();
-                    p.SetLength(n);
-                    gl::soundWav(iSound, (gl::u8*)p.Ptr(), n);
-                    iWavSound = iSound;
-                    }
+                TPtr8 p = iWav->Des();
+                p.SetLength(n);
+                gl::soundWav(iSound, (gl::u8*)p.Ptr(), n);
+                iWavSound = iSound;
                 }
-            if (err == KErrNone)
-                TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewDesPlayerReadOnlyL(*iWav, *this));
+            }
+        if (err == KErrNone)
+            {
+            TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewDesPlayerReadOnlyL(*iWav, *this, prio, pref));
             }
         }
     else
-        TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewFilePlayerL(iTone, *this));
+        {
+        TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewFilePlayerL(iTone, *this, prio, pref));
+        }
     if (err != KErrNone)
         {
         iPlayer = NULL;
