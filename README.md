@@ -2,7 +2,7 @@
 
 A clock app for the Nokia 808 PureView (Symbian Belle), in the style of a modern phone clock:
 alarms, world clock, timers, stopwatch and bedtime, on a dark theme with smooth
-(anti-aliased) shapes and its own stroked digits. Version 0.2.3.
+(anti-aliased) shapes and its own stroked digits. Version 0.2.6.
 
 ## Features
 
@@ -27,12 +27,12 @@ alarms, world clock, timers, stopwatch and bedtime, on a dark theme with smooth
 
 ## Install
 
-1. Copy `RetroClock-0.2.3.sis` to the phone, for example to `E:\Install\`.
+1. Copy `RetroClock-0.2.6.sis` to the phone, for example to `E:\Install\`.
 2. Open it in the file manager and install it to the memory card. It is self-signed and needs
    only ReadUserData and WriteUserData, which a self-signed install may use.
 3. Open RetroClock from the menu.
 
-Updating from 0.2.1 or 0.2.2 keeps your alarms and settings: install 0.2.3 over it.
+Updating from 0.2.1 to 0.2.5 keeps your alarms and settings: install 0.2.6 over it.
 
 Version 0.2.1 has new app IDs (0xE7A3D50C, helper 0xE7A3D50D), because the earlier ones were
 already used by another app. The phone treats it as a new app, so it can't read the settings
@@ -41,7 +41,7 @@ of 0.2.0 or older. When updating from those:
 1. Open the old RetroClock and switch all its alarms off, so nothing is left in the phone's
    alarm service.
 2. Remove the old RetroClock (Settings > Application manager).
-3. Install 0.2.3 and set your alarms again.
+3. Install 0.2.6 and set your alarms again.
 
 ## How alarms ring
 
