@@ -60,6 +60,7 @@ class MFrameClient
     {
 public:
     virtual void Frame() = 0;
+    virtual TInt MinGapUs() { return 0; }      // the least wait between frames now
     };
 
 class CFrameTimer : public CActive

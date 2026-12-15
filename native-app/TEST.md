@@ -5,6 +5,16 @@ Look and feel
 - Tab bar: five tabs, the chosen one has a pill; switching is instant.
 - Scrolling long lists (alarms, cities, city search, laps) is smooth.
 
+Update to 0.2.6 (sounds no longer hang: while a sound opens the screen draws slowly and the song search waits, so the phone's sound system gets the CPU)
+- Alarm a minute ahead, keylock on, screen off, RetroClock open and closed: it rings out loud
+  at once, without touching the lock switch. In E:\retroclock_log.txt: "ringer: opened 0 ...
+  in N ms, M frames" with N well under a second; no "open gave up" lines.
+- Sound page: tap a sound, then another about a second later, many times in a row (built-in
+  sounds and songs): each plays (a short pause of up to half a second before the next one).
+- First sound tapped right after the app opens (songs still being looked for) plays.
+- If a sound still hangs: the "ringer: open gave up after N ms, M frames" line shows how much
+  the screen drew meanwhile (M should be small, about 6 a second).
+
 Update to 0.2.5 (sounds play again: the screen no longer starves the audio, default sounds, volume keys, locked alarms)
 - Installs over 0.2.2 and keeps its alarms and settings.
 - Top bar: the time shows small at the top right of every tab and page and turns over each

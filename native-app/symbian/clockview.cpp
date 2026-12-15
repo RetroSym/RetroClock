@@ -11,6 +11,7 @@
 #include "bmputil.h"
 #include "screens.h"
 #include "tones.h"
+#include "ringer.h"
 #include "ui_log.h"
 #include "../core/ctime.h"
 #include "../core/vfont.h"
@@ -324,6 +325,13 @@ void CClockView::Frame()
         DrawNow();
         }
     if (!more) iFrames->Stop();
+    }
+
+// a sound opening or just closed: about 6 frames a second, so the phone's sound system, which
+// runs below the app in front, gets the CPU (at 60 frames a second the open hung)
+TInt CClockView::MinGapUs()
+    {
+    return RingerBusy() ? 150000 : 0;
     }
 
 void CClockView::Draw(const TRect& /*aRect*/) const

@@ -197,6 +197,9 @@ void CFrameTimer::Schedule()
     // always leave a gap between frames: with a frame slower than its period the wait was 1 ms, the
     // timer was ready again at once and the sound player's callbacks (open, play end) never ran
     if (wait < 8000) wait = 8000;
+    // the client may want fewer frames for a moment (a sound opening: see RingerBusy)
+    TInt gap = iClient.MinGapUs();
+    if (wait < gap) wait = gap;
     iTimer.HighRes(iStatus, TTimeIntervalMicroSeconds32((TInt)wait));
     SetActive();
     }

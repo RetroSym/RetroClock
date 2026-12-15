@@ -36,10 +36,12 @@ void CTones::ConstructL()
     {
     iPlayer = CRinger::NewL(iFs);
     iSearch = CIdle::NewL(CActive::EPriorityIdle);
+    iResume = CPeriodic::NewL(CActive::EPriorityIdle);
     }
 
 CTones::~CTones()
     {
+    delete iResume;
     delete iSearch;
     delete iPlayer;
     iPath.ResetAndDestroy();
@@ -143,10 +145,25 @@ void CTones::PushDir(const TDesC& aDir, TInt aDepth)
 TInt CTones::SearchCb(TAny* aSelf)
     {
     CTones* t = static_cast<CTones*>(aSelf);
+    // the search keeps the CPU busy: it waits while a sound opens (see RingerBusy)
+    if (RingerBusy())
+        {
+        if (!t->iResume->IsActive()) t->iResume->Start(200000, 200000, TCallBack(ResumeCb, t));
+        return EFalse;
+        }
     if (t->SearchStep()) return ETrue;
     // all the songs are found: now their tags
     t->iTagging = t->TagStep();
     return t->iTagging;
+    }
+
+TInt CTones::ResumeCb(TAny* aSelf)
+    {
+    CTones* t = static_cast<CTones*>(aSelf);
+    if (RingerBusy()) return 0;
+    t->iResume->Cancel();
+    if (!t->iSearch->IsActive()) t->iSearch->Start(TCallBack(SearchCb, t));
+    return 0;
     }
 
 namespace {

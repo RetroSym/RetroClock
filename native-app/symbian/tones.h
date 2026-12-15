@@ -59,6 +59,7 @@ private:
     void RemoveAt(TInt aIdx);
     TPtrC SortName(TInt aIdx) const;
     static TInt SearchCb(TAny* aSelf);
+    static TInt ResumeCb(TAny* aSelf);  // the search goes on once no sound is opening
     TBool SearchStep();
     TBool TagStep();                    // reads the tags of a few more songs; EFalse when done
     RFs& iFs;
@@ -73,6 +74,7 @@ private:
     RPointerArray<HBufC> iDirs;         // folders still to look in for songs
     RArray<TInt> iDepth;
     CIdle* iSearch;
+    CPeriodic* iResume;
     TBool iSearched;
     TInt iVisited;
     CRinger* iPlayer;

@@ -17,12 +17,26 @@ const TInt64 KOpenMaxUs = 5000000;          // an open that takes longer counts 
 const TInt64 KBeepReadyMaxUs = 3000000;
 const TInt KBeepAfter = 2;                  // failed tries before the beeper joins in
 const TInt KChimeAfter = 2;                 // failed tries of a song before the chime
+const TInt64 KSettleUs = 400000;            // after a player is closed, before the next one opens
+const TInt64 KQuietUs = 600000;             // the screen draws slowly this long after a close
 
 static TInt64 NowUs()
     {
     TTime t;
     t.UniversalTime();
     return t.Int64();
+    }
+
+// The phone's sound system opens and closes players in threads of a lower priority than the
+// app in front: while RetroClock drew 60 frames a second (the ring page, a preview's sound
+// page, the song search) they got no CPU and the open hung until RetroClock went to the
+// background (the keylock slid open). So while a player opens or has just closed, the screen
+// draws slowly and the song search waits (RingerBusy), shared by both ringers.
+static TInt gOpening = 0;                   // players waiting for MapcInitComplete
+static TInt64 gClosedUs = 0;                // when the last player was closed
+TBool RingerBusy()
+    {
+    return gOpening > 0 || NowUs() < gClosedUs + KQuietUs;
     }
 
 CRinger* CRinger::NewL(RFs& aFs)
@@ -140,13 +154,29 @@ TBool CRinger::LoadSoundFile(TInt aSound)
     return ok;
     }
 
+void CRinger::SetOpening(TBool aOn)
+    {
+    if (aOn && !iOpening) gOpening++;
+    if (!aOn && iOpening) gOpening--;
+    iOpening = aOn;
+    }
+
 // opening is asynchronous: playing starts in MapcInitComplete
 void CRinger::Open()
     {
     ClosePlayer();
+    // the last player (this ringer's or the other's) is still going away: open a moment later
+    TInt64 now = NowUs();
+    if (now < gClosedUs + KSettleUs)
+        {
+        iRetryUs = gClosedUs + KSettleUs;
+        UiLog(_L("ringer: open in %d ms (a player just closed)"), (TInt)((iRetryUs - now) / 1000));
+        return;
+        }
     TInt err = KErrNone;
-    iOpening = ETrue;
-    iOpenUs = NowUs();
+    SetOpening(ETrue);
+    iOpenUs = now;
+    iOpenFrames = gHbFrames;
     TBool ring = iMode != EPreview;
     TInt prio = ring ? KAlarmPriority : EMdaPriorityNormal;
     TMdaPriorityPreference pref = ring ? (TMdaPriorityPreference)KAlarmClockPref
@@ -189,7 +219,13 @@ void CRinger::Open()
 // never deletes the player (this may be inside its callback): Step closes it and tries again
 void CRinger::Failed(TInt aError)
     {
-    iOpening = EFalse;
+    if (iOpening)
+        {
+        // how long it waited and how much the screen drew meanwhile (should be a few frames)
+        UiLog(_L("ringer: open gave up after %d ms, %d frames, busy %d"), (TInt)((NowUs() - iOpenUs) / 1000),
+              gHbFrames - iOpenFrames, gOpening);
+        }
+    SetOpening(EFalse);
     iReady = EFalse;
     iFails++;
     UiLog(_L("ringer: failed %d (sound %d, try %d, mode %d)"), aError, iSound, iFails, (TInt)iMode);
@@ -249,15 +285,18 @@ void CRinger::MatoPlayComplete(TInt aError)
 
 void CRinger::ClosePlayer()
     {
+    SetOpening(EFalse);
     if (iPlayer)
         {
+        TInt64 t0 = NowUs();
         if (iReady) iPlayer->Stop();
         iPlayer->Close();
         delete iPlayer;
         iPlayer = NULL;
+        gClosedUs = NowUs();
+        if (gClosedUs - t0 > 50000) UiLog(_L("ringer: close took %d ms"), (TInt)((gClosedUs - t0) / 1000));
         }
     iReady = EFalse;
-    iOpening = EFalse;
     }
 
 void CRinger::Stop()
@@ -335,9 +374,10 @@ TInt CRinger::PulseCb(TAny* aSelf)
 
 void CRinger::MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& /*aDuration*/)
     {
-    UiLog(_L("ringer: opened %d (sound %d, try %d)"), aError, iSound, iFails + 1);
+    UiLog(_L("ringer: opened %d (sound %d, try %d) in %d ms, %d frames"), aError, iSound, iFails + 1,
+          (TInt)((NowUs() - iOpenUs) / 1000), gHbFrames - iOpenFrames);
     if (!iOn || !iOpening) return;
-    iOpening = EFalse;
+    SetOpening(EFalse);
     if (aError != KErrNone) { Failed(aError); return; }
     iReady = ETrue;
     iPlayUs = NowUs();

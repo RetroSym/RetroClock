@@ -19,6 +19,10 @@
 
 class CHWRMVibra;
 
+// a player is opening or has just closed: the phone's sound system needs the CPU, so the
+// screen draws slowly and background work waits (see ringer.cpp)
+TBool RingerBusy();
+
 class CRinger : public CBase, public MMdaAudioPlayerCallback, public MMdaAudioToneObserver
     {
 public:
@@ -45,6 +49,7 @@ private:
     void StartBeep();
     void StopBeep();
     void ClosePlayer();
+    void SetOpening(TBool aOn);                 // iOpening, counted in RingerBusy
     void ApplyVolume();
     TBool SoundFile(TInt aSound, TDes& aPath);  // the installed WAV of a built-in sound
     TBool LoadSoundFile(TInt aSound);           // that WAV read into iWav
@@ -77,6 +82,7 @@ private:
     TInt iFails;                    // tries that failed in a row
     TInt64 iStartUs;
     TInt64 iOpenUs;                 // when the player was asked to open
+    TInt iOpenFrames;               // gHbFrames then (frames drawn while it opens, for the log)
     TInt64 iPlayUs;                 // when it started playing
     TInt64 iRetryUs;                // when to try again (0: no retry waiting)
     TInt64 iBeepRetryUs;            // when to start the beeper again (0: now)

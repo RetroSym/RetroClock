@@ -140,6 +140,7 @@ private:
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType);
     void HandleResourceChange(TInt aType);
     void Frame();
+    TInt MinGapUs();
     void Render();
     void RenderTopBar(TUiPainter& aP, CScreen* aS);
     void NowText(TDes& aOut);
