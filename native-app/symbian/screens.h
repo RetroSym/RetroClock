@@ -18,6 +18,9 @@ public:
     };
 CScreen* NewTextPageL(CClockView& aView, MTextOwner& aOwner, TInt aId, const TDesC& aTitle, const TDesC& aText);
 CScreen* NewCitySearchL(CClockView& aView);
+// the alarm editor (aNew: just added by +) and the alarm sound page
+CScreen* NewAlarmEditorL(CClockView& aView, TInt aAlarmId, TBool aNew);
+CScreen* NewSoundPageL(CClockView& aView);
 
 // shared text helpers: core text (UTF-8) into a descriptor
 void Utf8(const char* aText, TDes& aOut);

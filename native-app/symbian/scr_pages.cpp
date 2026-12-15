@@ -2,6 +2,7 @@
 #include "screens.h"
 #include "ui_gfx.h"
 #include "app.hrh"
+#include "tones.h"
 #include "../core/zones.h"
 
 using namespace gl;
@@ -17,13 +18,14 @@ namespace {
 class CSettings : public CScreen
     {
 public:
-    CSettings(CClockView& aView) : CScreen(aView) {}
+    CSettings(CClockView& aView) : CScreen(aView), iPressSound(EFalse) {}
     void Title(TDes& aOut) const { aOut.Copy(_L("Settings")); }
     TBool Page() const { return ETrue; }
     void Draw(TUiPainter& aP, const TRect& aArea);
     void Touch(TInt aType, const TPoint& aPt, TInt64 aT);
 private:
     TRect iArea;
+    TBool iPressSound;
     };
 
 void CSettings::Draw(TUiPainter& aP, const TRect& aArea)
@@ -39,9 +41,15 @@ void CSettings::Draw(TUiPainter& aP, const TRect& aArea)
     aP.Text(v.U(24), y + v.U(12), _L("Clock format"), KUiFg, v.U(17));
     aP.Text(v.U(24), y + v.U(38), v.S().h24 ? _L("24-hour, as set on the phone") : _L("12-hour, as set on the phone"), KUiSub, v.U(14));
     y += v.U(76);
-    aP.Text(v.U(24), y + v.U(12), _L("Alarm sound, snooze and volume"), KUiFg, v.U(17));
-    y += v.U(38);
-    y += v.U(20) * aP.Wrap(_L("Alarms ring through the phone's own alarms, so their tone, snooze length and volume are set in the phone's Clock app."),
+    // the phone's alarm tone (opens the alarm sound page)
+    if (iPressSound) aP.Rect(0, y, w, y + v.U(72), KUiCard);
+    aP.Text(v.U(24), y + v.U(12), _L("Alarm sound"), KUiFg, v.U(17));
+    TBuf<KMaxFileName> tone;
+    v.Tones().CurrentName(tone);
+    aP.TextFit(v.U(24), y + v.U(38), tone, KUiSub, v.U(14), w - v.U(80));
+    aP.Icon(EIcChevron, w - v.U(32), y + v.U(36), v.U(16), KUiDim);
+    y += v.U(76);
+    y += v.U(20) * aP.Wrap(_L("Alarms ring through the phone's own alarms, even in the Silent profile. Snooze length and volume are set in the phone's Clock app."),
                           v.U(24), y, w - v.U(48), v.U(14), KUiSub, 4, EFalse, v.U(20), ETrue);
     y += v.U(24);
     if (!v.Clock().AlarmServiceOk())
@@ -60,8 +68,24 @@ void CSettings::Draw(TUiPainter& aP, const TRect& aArea)
 
 void CSettings::Touch(TInt aType, const TPoint& aPt, TInt64 /*aT*/)
     {
-    if (aType != ETouchUp) return;
     TInt y = iArea.iTl.iY + iView.U(8);
+    TInt sy = y + 2 * iView.U(76);
+    TBool onSound = aPt.iY >= sy && aPt.iY < sy + iView.U(72);
+    if (aType != ETouchUp)
+        {
+        TBool p = aType == ETouchDown ? onSound : (iPressSound && onSound);
+        if (p != iPressSound) { iPressSound = p; iView.Redraw(); }
+        return;
+        }
+    if (iPressSound && onSound)
+        {
+        iPressSound = EFalse;
+        CScreen* page = NULL;
+        TRAPD(err, page = NewSoundPageL(iView));
+        if (err == KErrNone) iView.Push(page);
+        return;
+        }
+    iPressSound = EFalse;
     if (aPt.iY >= y && aPt.iY < y + iView.U(72))
         {
         iView.S().vibrate = !iView.S().vibrate;

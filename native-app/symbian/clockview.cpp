@@ -9,6 +9,7 @@
 #include "clockview.h"
 #include "bmputil.h"
 #include "screens.h"
+#include "tones.h"
 #include "ui_log.h"
 #include "../core/ctime.h"
 #include "../core/vfont.h"
@@ -184,6 +185,7 @@ void CClockView::ConstructL(RFs& aFs)
     iSize = Rect().Size();
     EnableDragEvents();
     iClock = CClock::NewL(aFs, *this);
+    iTones = CTones::NewL(aFs);
     CreateBuffersL();
     iFrames = CFrameTimer::NewL(*this, 16667);
     iTick = CPeriodic::NewL(CActive::EPriorityStandard);
@@ -209,6 +211,7 @@ CClockView::~CClockView()
     delete iFonts;
     delete iFontCanvas;
     delete iBack;
+    delete iTones;
     delete iClock;
     }
 
@@ -239,6 +242,13 @@ void CClockView::HandleResourceChange(TInt aType)
     }
 
 TInt64 CClockView::Now() const { return UiNowUs(); }
+
+TInt CClockView::FirstWeekday() const
+    {
+    TLocale loc;
+    TInt d = loc.StartOfWeek();         // TDay: EMonday 0 .. ESunday 6
+    return (d >= 0 && d <= 6) ? d : 0;
+    }
 
 CScreen* CClockView::Active()
     {
@@ -617,7 +627,8 @@ void CClockView::MenuTouch(TInt aType, const TPoint& aPt)
 // card layout
 struct TPick
     {
-    TRect card, hourBox, minBox, amBox, pmBox, cancel, ok;
+    TRect card, hourBox, minBox, amBox, pmBox, cancel, ok, swap;
+    TRect keys[12];             // 1..9, (none), 0, backspace
     TPoint centre;
     TInt r;
     };
@@ -640,6 +651,15 @@ static void PickLayout(const CClockView& v, TBool aH24, TPick& k)
     TInt yb = y + ch - v.U(56);
     k.ok.SetRect(x + cw - v.U(96), yb, x + cw - v.U(16), yb + v.U(44));
     k.cancel.SetRect(k.ok.iTl.iX - v.U(108), yb, k.ok.iTl.iX - v.U(8), yb + v.U(44));
+    k.swap.SetRect(x + v.U(12), yb, x + v.U(60), yb + v.U(44));
+    // keypad under the boxes and their names
+    TInt ky = by + bh + v.U(36), kh = (yb - v.U(8) - ky) / 4;
+    TInt kx = x + v.U(20), kw = (cw - v.U(40)) / 3;
+    for (TInt i = 0; i < 12; i++)
+        {
+        TInt c = i % 3, r = i / 3;
+        k.keys[i].SetRect(kx + c * kw, ky + r * kh, kx + (c + 1) * kw, ky + (r + 1) * kh);
+        }
     }
 
 void CClockView::PickTime(CScreen* aOwner, TInt aId, TInt aHh, TInt aMm, const TDesC& aTitle)
@@ -649,6 +669,8 @@ void CClockView::PickTime(CScreen* aOwner, TInt aId, TInt aHh, TInt aMm, const T
     iPickH = aHh;
     iPickM = aMm;
     iPickMinutes = EFalse;
+    iPickKeys = EFalse;
+    entryStart(iEntry, aHh, aMm, S().h24);
     iPickTitle.Copy(aTitle.Left(iPickTitle.MaxLength()));
     iPickPress = 0;
     iPickOn = ETrue;
@@ -686,16 +708,26 @@ void CClockView::RenderPicker(TUiPainter& aP)
     // hour and minute boxes
     char hb[4], mb[4];
     Text th(hb, sizeof(hb)), tm(mb, sizeof(mb));
-    TInt hd = h24 ? iPickH : (iPickH % 12 ? iPickH % 12 : 12);
+    TInt ph = iPickKeys ? iEntry.hh : iPickH, pm = iPickKeys ? iEntry.mm : iPickM;
+    TBool onMin = iPickKeys ? iEntry.minutes : iPickMinutes;
+    TInt hd = h24 ? ph : (ph % 12 ? ph % 12 : 12);
     th.num(hd, h24 ? 2 : 1);
-    tm.num(iPickM, 2);
+    tm.num(pm, 2);
+    if (iPickKeys && iEntry.buf[0])
+        {
+        // digits typed so far stand in the box
+        Text& tt = onMin ? tm : th;
+        tt.clear();
+        tt.add(iEntry.buf);
+        }
     TRect* boxes[2] = { &k.hourBox, &k.minBox };
     const char* txt[2] = { hb, mb };
     for (TInt i = 0; i < 2; i++)
         {
-        TBool sel = (i == 1) == iPickMinutes;
+        TBool sel = (i == 1) == onMin;
         TRect& b = *boxes[i];
         aP.RRect(b.iTl.iX, b.iTl.iY, b.iBr.iX, b.iBr.iY, U(10), sel ? KUiPill : KUiCard2);
+        if (sel && iPickKeys) aP.RFrame(b.iTl.iX, b.iTl.iY, b.iBr.iX, b.iBr.iY, U(10), KUiAcc, U(2));
         TInt dh = U(48);
         TInt w = TUiPainter::DigitsWidth(txt[i], dh);
         aP.Digits(b.Center().iX - w / 2, b.Center().iY - dh / 2, txt[i], dh, kVfRegular, sel ? KUiAcc : KUiFg);
@@ -703,17 +735,44 @@ void CClockView::RenderPicker(TUiPainter& aP)
     aP.Digits(k.hourBox.iBr.iX + U(6), k.hourBox.Center().iY - U(24), ":", U(48), kVfRegular, KUiFg);
     if (!h24)
         {
-        TBool pm = iPickH >= 12;
+        TBool isPm = ph >= 12;
         aP.RFrame(k.amBox.iTl.iX, k.amBox.iTl.iY, k.amBox.iBr.iX, k.pmBox.iBr.iY, U(8), KUiLine, U(1));
         TRect* ap[2] = { &k.amBox, &k.pmBox };
         _LIT(KAm, "AM"); _LIT(KPm, "PM");
         for (TInt i = 0; i < 2; i++)
             {
-            TBool sel = (i == 1) == pm;
+            TBool sel = (i == 1) == isPm;
             TRect& b = *ap[i];
             if (sel) aP.RRect(b.iTl.iX + U(1), b.iTl.iY + U(1), b.iBr.iX - U(1), b.iBr.iY - U(1), U(7), KUiPill);
             aP.TextCentre(b.Center().iX, b.Center().iY - U(9), i ? KPm() : KAm(), sel ? KUiAcc : KUiSub, U(15), ETrue);
             }
+        }
+    _LIT(KCancel, "Cancel"); _LIT(KOk, "OK");
+    if (iPickPress == 1) aP.RRect(k.cancel.iTl.iX, k.cancel.iTl.iY, k.cancel.iBr.iX, k.cancel.iBr.iY, U(22), KUiCard2);
+    if (iPickPress == 2) aP.RRect(k.ok.iTl.iX, k.ok.iTl.iY, k.ok.iBr.iX, k.ok.iBr.iY, U(22), KUiCard2);
+    if (iPickPress == 9) aP.Circle(k.swap.Center().iX, k.swap.Center().iY, U(22), KUiCard2);
+    aP.TextCentre(k.cancel.Center().iX, k.cancel.Center().iY - U(10), KCancel, KUiAcc, U(16), ETrue);
+    aP.TextCentre(k.ok.Center().iX, k.ok.Center().iY - U(10), KOk, KUiAcc, U(16), ETrue);
+    // the switch: a keyboard to type the time, a clock face to go back to the dial
+    aP.Icon(iPickKeys ? EIcClockFace : EIcKeyboard, k.swap.Center().iX, k.swap.Center().iY, U(24), KUiSub);
+    if (iPickKeys)
+        {
+        _LIT(KHour, "Hour"); _LIT(KMinute, "Minute");
+        aP.Text(k.hourBox.iTl.iX + U(2), k.hourBox.iBr.iY + U(6), KHour, KUiSub, U(13));
+        aP.Text(k.minBox.iTl.iX + U(2), k.minBox.iBr.iY + U(6), KMinute, KUiSub, U(13));
+        for (TInt i = 0; i < 12; i++)
+            {
+            if (i == 9) continue;
+            TRect& b = k.keys[i];
+            TPoint c = b.Center();
+            if (iPickPress == 20 + i)
+                aP.RRect(b.iTl.iX + U(4), b.iTl.iY + U(3), b.iBr.iX - U(4), b.iBr.iY - U(3), U(20), KUiCard2);
+            if (i == 11) { aP.Icon(EIcBackspace, c.iX, c.iY, U(26), KUiFg); continue; }
+            TBuf<2> d;
+            d.Num(i == 10 ? 0 : i + 1);
+            aP.TextCentre(c.iX, c.iY - U(13), d, KUiFg, U(26));
+            }
+        return;
         }
     // dial
     aP.Circle(k.centre.iX, k.centre.iY, k.r, KUiCard2);
@@ -753,11 +812,6 @@ void CClockView::RenderPicker(TUiPainter& aP)
             aP.TextCentre(q.iX, q.iY - U(8), u, s2 ? KUiOnAcc : KUiSub, U(13));
             }
         }
-    _LIT(KCancel, "Cancel"); _LIT(KOk, "OK");
-    if (iPickPress == 1) aP.RRect(k.cancel.iTl.iX, k.cancel.iTl.iY, k.cancel.iBr.iX, k.cancel.iBr.iY, U(22), KUiCard2);
-    if (iPickPress == 2) aP.RRect(k.ok.iTl.iX, k.ok.iTl.iY, k.ok.iBr.iX, k.ok.iBr.iY, U(22), KUiCard2);
-    aP.TextCentre(k.cancel.Center().iX, k.cancel.Center().iY - U(10), KCancel, KUiAcc, U(16), ETrue);
-    aP.TextCentre(k.ok.Center().iX, k.ok.Center().iY - U(10), KOk, KUiAcc, U(16), ETrue);
     }
 
 // sets the hour or minute from a touch on the dial; ETrue when it was on the dial
@@ -788,6 +842,24 @@ TBool CClockView::PickerDial(const TPoint& aPt, TBool aFinal)
     return ETrue;
     }
 
+void CClockView::PickerKeys(TBool aOn)
+    {
+    if (aOn == iPickKeys) return;
+    if (aOn)
+        {
+        entryStart(iEntry, iPickH, iPickM, S().h24);
+        iEntry.minutes = iPickMinutes;
+        }
+    else
+        {
+        entryCommit(iEntry);
+        iPickH = iEntry.hh;
+        iPickM = iEntry.mm;
+        iPickMinutes = iEntry.minutes;
+        }
+    iPickKeys = aOn;
+    }
+
 void CClockView::PickerTouch(TInt aType, const TPoint& aPt)
     {
     TPick k;
@@ -797,10 +869,17 @@ void CClockView::PickerTouch(TInt aType, const TPoint& aPt)
         iPickPress = 0;
         if (k.cancel.Contains(aPt)) iPickPress = 1;
         else if (k.ok.Contains(aPt)) iPickPress = 2;
+        else if (k.swap.Contains(aPt)) iPickPress = 9;
         else if (!S().h24 && k.amBox.Contains(aPt)) iPickPress = 3;
         else if (!S().h24 && k.pmBox.Contains(aPt)) iPickPress = 4;
         else if (k.hourBox.Contains(aPt)) iPickPress = 5;
         else if (k.minBox.Contains(aPt)) iPickPress = 6;
+        else if (iPickKeys)
+            {
+            for (TInt i = 0; i < 12; i++)
+                if (i != 9 && k.keys[i].Contains(aPt)) iPickPress = 20 + i;
+            if (!iPickPress && !k.card.Contains(aPt)) iPickPress = 8;
+            }
         else if (PickerDial(aPt, EFalse)) iPickPress = 7;
         else if (!k.card.Contains(aPt)) iPickPress = 8;     // outside: cancel on release
         Redraw();
@@ -809,6 +888,7 @@ void CClockView::PickerTouch(TInt aType, const TPoint& aPt)
     if (aType == ETouchMove)
         {
         if (iPickPress == 7) PickerDial(aPt, EFalse);
+        if (iPickPress >= 20 && !k.keys[iPickPress - 20].Contains(aPt)) iPickPress = 0;
         Redraw();
         return;
         }
@@ -823,16 +903,33 @@ void CClockView::PickerTouch(TInt aType, const TPoint& aPt)
     case 2:
         if (k.ok.Contains(aPt))
             {
+            PickerKeys(EFalse);     // takes what was typed
             iPickOn = EFalse;
             if (iPickOwner) iPickOwner->TimePicked(iPickId, iPickH, iPickM);
             }
         break;
-    case 3: if (iPickH >= 12) iPickH -= 12; break;
-    case 4: if (iPickH < 12) iPickH += 12; break;
-    case 5: iPickMinutes = EFalse; break;
-    case 6: iPickMinutes = ETrue; break;
+    case 9:
+        if (k.swap.Contains(aPt)) PickerKeys(!iPickKeys);
+        break;
+    case 3:
+        if (iPickKeys) entryAmPm(iEntry, EFalse);
+        else if (iPickH >= 12) iPickH -= 12;
+        break;
+    case 4:
+        if (iPickKeys) entryAmPm(iEntry, ETrue);
+        else if (iPickH < 12) iPickH += 12;
+        break;
+    case 5: if (iPickKeys) entryBox(iEntry, EFalse); else iPickMinutes = EFalse; break;
+    case 6: if (iPickKeys) entryBox(iEntry, ETrue); else iPickMinutes = ETrue; break;
     case 7: PickerDial(aPt, ETrue); break;
-    default: break;
+    default:
+        if (iPickPress >= 20 && iPickPress < 32)
+            {
+            TInt i = iPickPress - 20;
+            if (i == 11) entryBack(iEntry);
+            else entryDigit(iEntry, i == 10 ? 0 : i + 1);
+            }
+        break;
         }
     iPickPress = 0;
     Redraw();

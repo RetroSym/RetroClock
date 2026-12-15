@@ -11,6 +11,7 @@
 TLeave ELeave;
 TInt gHostTimeFormat = 0;            // 12-hour like the user's phone
 TInt64 gHostNowUtcUs = 0;
+TInt gHostStartOfWeek = 0;
 TInt gHostUtcOffsetS = 19800;        // Asia/Calcutta
 
 struct HostLeave { TInt e; };

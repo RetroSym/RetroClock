@@ -608,6 +608,23 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         p.Seg(460, -110, 460, 110, w);
         break;
         }
+    case EIcKeyboard:
+        {
+        TInt b[] = { -460, -300, 460, -300, 460, 300, -460, 300 };
+        p.Line(b, 4, w, ETrue);
+        for (TInt r = 0; r < 2; r++)
+            for (TInt k = 0; k < 5; k++)
+                p.Dot(-280 + k * 140, -150 + r * 140, 50);
+        p.Seg(-200, 160, 200, 160, w);
+        break;
+        }
+    case EIcClockFace:
+        p.Circle(0, 0, 420, w);
+        p.Seg(0, 0, 0, -260, w);
+        p.Seg(0, 0, 190, 110, w);
+        break;
+    case EIcChevron:
+        { TInt c[] = { -120, -330, 210, 0, -120, 330 }; p.Line(c, 3, w); break; }
     default:
         return;
         }

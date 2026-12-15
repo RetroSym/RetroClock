@@ -29,6 +29,7 @@ enum { EFalse = 0, ETrue = 1 };
 #define KErrNotReady (-18)
 #define KErrEof (-25)
 #define KErrTimedOut (-33)
+#define KErrPermissionDenied (-46)
 #define IMPORT_C
 #define EXPORT_C
 #define LOCAL_C static
@@ -53,7 +54,7 @@ struct TLeave {}; extern TLeave ELeave;
 inline void* operator new(size_t n, TLeave) { void* p = calloc(1, n); return p; }
 inline void* operator new[](size_t n, TLeave) { return calloc(1, n); }
 class Mem { public: static void Copy(TAny* d, const TAny* s, TInt n) { memmove(d, s, n); } static void FillZ(TAny* d, TInt n) { memset(d, 0, n); } static void Fill(TAny* d, TInt n, TInt c) { memset(d, c, n); } };
-class TUid { public: TInt iUid; static TUid Uid(TInt a) { TUid u; u.iUid = a; return u; } TBool operator==(const TUid& o) const { return iUid == o.iUid; } };
+class TUid { public: TInt iUid; static TUid Uid(TInt a) { TUid u; u.iUid = a; return u; } TBool operator==(const TUid& o) const { return iUid == o.iUid; } TBool operator!=(const TUid& o) const { return iUid != o.iUid; } };
 class TChar { public: TChar(TUint c) : i(c) {} operator TUint() const { return i; } TUint i;
   TBool IsDigit() const { return i >= '0' && i <= '9'; } TBool IsSpace() const { return i == ' ' || i == '\t' || i == '\n' || i == '\r'; }
   TChar GetUpperCase() const { return (i >= 'a' && i <= 'z') ? i - 32 : i; } TChar GetLowerCase() const { return (i >= 'A' && i <= 'Z') ? i + 32 : i; } };
@@ -109,6 +110,7 @@ template <TInt S> class TLitC8 { public: TLitC8(const char* s) : iDes((const TUi
 #define _LIT8(n, s) static const TLitC8<sizeof(s)> n(s)
 #define _L(s) TPtrC16((const wchar_t*)L##s)
 #define _L8(s) TPtrC8((const TUint8*)s)
+const TInt KMaxFileName = 256;
 class TFileName : public TBuf<256> {};
 
 class User { public: static void Leave(TInt); static void LeaveIfError(TInt e) { if (e < 0) Leave(e); } static void LeaveNoMemory() { Leave(KErrNoMemory); } static TInt StringLength(const TUint8* s) { return strlen((const char*)s); } static TInt StringLength(const TUint16* s) { TInt n = 0; while (s[n]) n++; return n; } static void After(TInt) {}
@@ -144,7 +146,8 @@ class TTime { public: TTime() : i(0) {} TTime(TInt64 a) : i(a) {} TTime(const TD
   TInt SecondsFrom(const TTime& o, TTimeIntervalSeconds& r) const { r = TTimeIntervalSeconds((TInt)((i - o.i) / 1000000)); return 0; } TBool operator<(const TTime& o) const { return i < o.i; } TBool operator>(const TTime& o) const { return i > o.i; } TBool operator==(const TTime& o) const { return i == o.i; }
   TBool operator!=(const TTime& o) const { return i != o.i; } TBool operator<=(const TTime& o) const { return i <= o.i; } TBool operator>=(const TTime& o) const { return i >= o.i; } TInt DayNoInWeek() const; TInt64 i; };
 enum TTimeFormat { ETime12 = 0, ETime24 = 1 };
-class TLocale { public: TLocale() {} TTimeFormat TimeFormat() const; TTimeIntervalSeconds UniversalTimeOffset() const; void Refresh() {} };
+extern TInt gHostStartOfWeek;
+class TLocale { public: TLocale() {} TInt StartOfWeek() const { return gHostStartOfWeek; } TTimeFormat TimeFormat() const; TTimeIntervalSeconds UniversalTimeOffset() const; void Refresh() {} };
 extern TInt gHostTimeFormat; extern TInt64 gHostNowUtcUs; extern TInt gHostUtcOffsetS;
 template <class T> class RArray { public: RArray() : iN(0), iCap(0), iP(0) {} RArray(TInt) : iN(0), iCap(0), iP(0) {} TInt Append(const T& a) { if (iN == iCap) { iCap = iCap ? iCap * 2 : 8; iP = (T*)realloc(iP, iCap * sizeof(T)); } iP[iN++] = a; return 0; } void AppendL(const T& a) { Append(a); }
   TInt Insert(const T& a, TInt k) { Append(a); for (TInt j = iN - 1; j > k; j--) iP[j] = iP[j - 1]; iP[k] = a; return 0; } void Remove(TInt k) { for (TInt j = k; j < iN - 1; j++) iP[j] = iP[j + 1]; iN--; } TInt Count() const { return iN; } T& operator[](TInt k) { return iP[k]; } const T& operator[](TInt k) const { return iP[k]; }

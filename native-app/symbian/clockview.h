@@ -10,6 +10,7 @@
 #include "clockmodel.h"
 
 class CClockView;
+class CTones;
 
 enum TTouchType { ETouchDown = 0, ETouchMove, ETouchUp };
 enum TTab { ETabAlarms = 0, ETabWorld, ETabTimers, ETabStopwatch, ETabBedtime, ETabCount };
@@ -87,6 +88,8 @@ public:
     TInt H() const { return iSize.iHeight; }
     TInt U(TInt v) const { return v * iSize.iWidth / 360; }
     CClock& Clock() { return *iClock; }
+    CTones& Tones() { return *iTones; }
+    TInt FirstWeekday() const;          // 0 Monday .. 6 Sunday, from the phone's settings
     gl::ClockState& S() { return iClock->S(); }
     CUiFonts& Fonts() { return *iFonts; }
     void Redraw();
@@ -132,6 +135,7 @@ private:
     void RenderToast(TUiPainter& aP);
     void PickerTouch(TInt aType, const TPoint& aPt);
     TBool PickerDial(const TPoint& aPt, TBool aFinal);
+    void PickerKeys(TBool aOn);
     void MenuTouch(TInt aType, const TPoint& aPt);
     void CreateBuffersL();
     void StartFrames();
@@ -142,6 +146,7 @@ private:
     void ClockNote(const TDesC& aText);
 
     CClock* iClock;
+    CTones* iTones;
     TSize iSize;
     CUiCanvas* iBack;
     CUiCanvas* iFontCanvas;
@@ -165,7 +170,10 @@ private:
     TInt iPickH, iPickM;
     TBool iPickMinutes;         // dial shows minutes
     TBuf<40> iPickTitle;
-    TInt iPickPress;            // 1 cancel, 2 ok, 3 am, 4 pm, 5 hour, 6 minute, 7 dial
+    TInt iPickPress;            // 1 cancel, 2 ok, 3 am, 4 pm, 5 hour, 6 minute, 7 dial,
+                                // 9 dial / keypad switch, 20 + n keypad key n
+    TBool iPickKeys;            // typing on the keypad instead of the dial
+    gl::TimeEntry iEntry;       // what is typed (iPickKeys)
     // menu
     TBool iMenuOn;
     CScreen* iMenuOwner;

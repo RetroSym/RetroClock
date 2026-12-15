@@ -9,7 +9,17 @@ Alarms
 - New alarm with + and the dial: a toast says how long until it rings; it shows in the phone's
   own Clock app too.
 - Close RetroClock: the alarm still rings at the right minute, with the phone's alarm screen and snooze.
-- Repeating days (open a card, tap S M T W T F S): rings on those days only.
+- Repeating days (open a card, tap the day circles, Save): rings on those days only.
+- Set the phone to the Silent profile, set an alarm a minute ahead, close RetroClock:
+  it rings with the alarm tone, getting louder, not just a note on the screen (0.1.2).
+- Alarms made before 0.1.2 ring with sound too after RetroClock is opened once.
+- Tap an alarm card: the edit page opens (time, Edit, on/off, days, Alarm name, Sound,
+  Delete, Save). Back without Save changes nothing.
+- Time picker: the keyboard icon switches to typed Hour and Minute with a keypad;
+  the clock icon switches back; AM/PM and OK work in both.
+- Alarm sound page: tapping a sound plays it for a few seconds; if the phone lets
+  RetroClock change the tone it gets a check, otherwise Open Clock settings opens the
+  phone's Clock settings, where the alarm tone can be chosen.
 - Switch an alarm off in the phone's Clock app: RetroClock shows it off next time it is opened.
 - Change the phone's time zone or clock: alarms still ring at the same wall-clock time.
 

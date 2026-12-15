@@ -141,5 +141,28 @@ void removeCity(ClockState& s, int city);
 int saveState(const ClockState& s, char* out, int cap);    // bytes written, -1 when too small
 void loadState(ClockState& s, const char* text, int len);
 
+// ---- alarm tones (the phone's sound files)
+// a sound file the phone plays as an alarm tone: .aac .mp3 .m4a .wav .amr .mid .ogg .wma
+bool isToneFile(const char* name);
+// what to call a tone: "Z:\\data\\sounds\\digital\\Nokia_tune.aac" -> "Nokia tune"
+class Text;
+void toneTitle(const char* path, Text& out);
+
+// ---- typing a time on the picker's keypad (hour box, then minute box)
+struct TimeEntry
+{
+    bool h24;
+    bool minutes;           // typing into the minute box
+    char buf[3];            // digits typed into the box, not yet taken
+    int hh, mm;             // hh 0..23 (12 h: am/pm kept from hh)
+};
+void entryStart(TimeEntry& e, int hh, int mm, bool h24);
+void entryDigit(TimeEntry& e, int digit);   // 0..9
+void entryBack(TimeEntry& e);               // backspace
+void entryBox(TimeEntry& e, bool minutes);  // tap on a box: takes what was typed, then moves
+void entryAmPm(TimeEntry& e, bool pm);
+// takes what was typed (when it makes a time) and ends typing in the box
+void entryCommit(TimeEntry& e);
+
 } // namespace gl
 #endif

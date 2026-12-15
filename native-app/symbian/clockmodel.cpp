@@ -13,6 +13,14 @@ using namespace gl;
 // TASShdAlarm::ClientFlags() bit that lets an alarm switch the phone on (the Clock app's
 // "wake-up" alarms); not named in the 3.2 SDK headers
 const TInt KWakeupAlarmFlagIndex = 0;
+// The category the phone's Clock app gives its alarms (KAlarmClockOne in S60's AlmConst.h).
+// The phone's alarm screen only treats an alarm as a clock alarm with this category: then
+// it plays the Clock alarm tone at rising volume, also in the Silent profile. Any other
+// category (the SDK's KASCliCategoryClock is 0x101F5030) counts as a calendar-type alarm:
+// it takes the calendar tone and the profile's volume, so it can show without a sound.
+const TUid KPhoneClockCategory = { 0x101F793A };
+// the Clock app also fills in a sound name; the alarm screen doesn't read it
+_LIT(KPhoneClockSound, "a");
 // a timer rings this long in the app, then stays "Time's up" quietly
 const TInt64 KRingMs = 2 * 60 * 1000;
 
@@ -56,6 +64,7 @@ void CClock::ConstructL()
     if (iAsOk)
         {
         Reconcile();
+        Upgrade();
         Listen();
         }
     // timers that ended while the app was closed: the alarm service rang for them
@@ -159,24 +168,28 @@ void CClock::Save()
     }
 
 // ------------------------------------------------------------------ alarm service
-TInt CClock::AddSrv(const SrvEntry& aEntry, const TDesC& aMsg, TBool aWake, i32& aId)
+// aLoud: a clock alarm (alarms, timers) that rings with the phone's alarm tone whatever the
+// profile; otherwise a quiet reminder (bedtime) that follows the profile
+TInt CClock::AddSrv(const SrvEntry& aEntry, const TDesC& aMsg, TBool aLoud, i32& aId)
     {
     aId = 0;
     if (!iAsOk) return KErrNotReady;
     TASShdAlarm a;
-    a.Category() = KASCliCategoryClock;
+    a.Category() = aLoud ? KPhoneClockCategory : KASCliCategoryClock;
     a.Message() = aMsg.Left(a.Message().MaxLength());
+    if (aLoud) a.SoundName() = KPhoneClockSound;
     a.NextDueTime() = LocalTime(aEntry.dueLocal);
+    a.OriginalExpiryTime() = a.NextDueTime();
     switch (aEntry.repeat)
         {
     case kRepeatDaily: a.RepeatDefinition() = EAlarmRepeatDefintionRepeatDaily; break;
     case kRepeatWeekly: a.RepeatDefinition() = EAlarmRepeatDefintionRepeatWeekly; break;
     default: a.RepeatDefinition() = EAlarmRepeatDefintionRepeatOnce; break;
         }
-    if (aWake) a.ClientFlags().Set(KWakeupAlarmFlagIndex);
+    if (aLoud) a.ClientFlags().Set(KWakeupAlarmFlagIndex);
     TInt err = iAs.AlarmAdd(a);
     if (err == KErrNone) aId = a.Id();
-    UiLog(_L("alarm add %d -> id %d"), err, (TInt)aId);
+    UiLog(_L("alarm add %d -> id %d (loud %d)"), err, (TInt)aId, aLoud);
     return err;
     }
 
@@ -265,6 +278,33 @@ void CClock::BedtimeEdited()
         iObs.ClockNote(_L("Couldn't set the bedtime reminder"));
         }
     Save();
+    }
+
+// Entries made by 0.1.x carry the SDK's clock category, which the phone's alarm screen
+// shows without the alarm tone: send those again as the phone's own clock alarms.
+TBool CClock::NeedsResend(gl::i32 aId)
+    {
+    TASShdAlarm a;
+    if (iAs.GetAlarmDetails(aId, a) != KErrNone) return EFalse;
+    return a.Category() != KPhoneClockCategory;
+    }
+
+void CClock::Upgrade()
+    {
+    for (TInt i = 0; i < iS.alarmCount; i++)
+        {
+        Alarm& a = iS.alarms[i];
+        if (a.on && a.srvCount && NeedsResend(a.srv[0]))
+            {
+            UiLog(_L("resending alarm %d as a clock alarm"), a.id);
+            AlarmEdited(a);
+            }
+        }
+    for (TInt i = 0; i < iS.timerCount; i++)
+        {
+        Timer& t = iS.timers[i];
+        if (t.srv && NeedsResend(t.srv)) TimerBackup(t);
+        }
     }
 
 // The alarm service lost entries of ours: the user switched an alarm off or deleted it in

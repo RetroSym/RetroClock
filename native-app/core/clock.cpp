@@ -565,4 +565,138 @@ void loadState(ClockState& s, const char* text, int len)
     }
 }
 
+// ------------------------------------------------------------------ alarm tones
+static char lower(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
+
+bool isToneFile(const char* name)
+{
+    const char* dot = 0;
+    for (const char* p = name; *p; p++) if (*p == '.') dot = p;
+    if (!dot || dot == name) return false;
+    static const char* const kExt[] = { "aac", "mp3", "m4a", "wav", "amr", "mid", "ogg", "wma", 0 };
+    for (int i = 0; kExt[i]; i++)
+    {
+        const char* a = dot + 1;
+        const char* b = kExt[i];
+        while (*a && *b && lower(*a) == *b) { a++; b++; }
+        if (!*a && !*b) return true;
+    }
+    return false;
+}
+
+void toneTitle(const char* path, Text& out)
+{
+    const char* start = path;
+    for (const char* p = path; *p; p++) if (*p == '\\' || *p == '/') start = p + 1;
+    const char* end = 0;
+    for (const char* p = start; *p; p++) if (*p == '.') end = p;
+    if (!end || end == start) { end = start; while (*end) end++; }
+    bool space = true;          // drop leading and doubled spaces
+    for (const char* p = start; p < end; p++)
+    {
+        char c = (*p == '_') ? ' ' : *p;
+        if (c == ' ') { if (!space) out.add(' '); space = true; continue; }
+        out.add(c);
+        space = false;
+    }
+    // no trailing space
+    if (out.len() && out.str()[out.len() - 1] == ' ')
+    {
+        char tmp[256];
+        int n = out.len() - 1;
+        if (n > (int)sizeof(tmp) - 1) n = sizeof(tmp) - 1;
+        memcpy(tmp, out.str(), n);
+        tmp[n] = 0;
+        out.clear();
+        out.add(tmp);
+    }
+}
+
+// ------------------------------------------------------------------ typed time
+static int bufVal(const char* b)
+{
+    int v = 0;
+    for (; *b; b++) v = v * 10 + (*b - '0');
+    return v;
+}
+
+void entryStart(TimeEntry& e, int hh, int mm, bool h24)
+{
+    e.h24 = h24;
+    e.minutes = false;
+    e.buf[0] = 0;
+    e.hh = hh;
+    e.mm = mm;
+}
+
+// the hour typed in the box as 0..23, -1 when it is no hour
+static int typedHour(const TimeEntry& e, int v)
+{
+    if (e.h24) return v <= 23 ? v : -1;
+    if (v < 1 || v > 12) return -1;
+    return (v % 12) + (e.hh >= 12 ? 12 : 0);
+}
+
+void entryCommit(TimeEntry& e)
+{
+    if (!e.buf[0]) return;
+    int v = bufVal(e.buf);
+    if (e.minutes) { if (v <= 59) e.mm = v; }
+    else { int h = typedHour(e, v); if (h >= 0) e.hh = h; }
+    e.buf[0] = 0;
+}
+
+void entryDigit(TimeEntry& e, int digit)
+{
+    if (digit < 0 || digit > 9) return;
+    int n = (int)strlen(e.buf);
+    if (n >= 2) { e.buf[0] = 0; n = 0; }
+    e.buf[n] = (char)('0' + digit);
+    e.buf[n + 1] = 0;
+    int v = bufVal(e.buf);
+    int maxv = e.minutes ? 59 : (e.h24 ? 23 : 12);
+    if (n == 1 && v > maxv)
+    {
+        // "13" in 12 h, "61": start again from the new digit
+        e.buf[0] = (char)('0' + digit);
+        e.buf[1] = 0;
+        n = 0;
+        v = digit;
+    }
+    bool full = n == 1 || v * 10 > maxv;
+    if (!full) return;
+    if (!e.minutes)
+    {
+        int h = typedHour(e, v);
+        if (h < 0) { e.buf[0] = 0; return; }       // "00" in 12 h
+        e.hh = h;
+        e.buf[0] = 0;
+        e.minutes = true;
+    }
+    else
+    {
+        e.mm = v;
+        e.buf[0] = 0;
+    }
+}
+
+void entryBack(TimeEntry& e)
+{
+    int n = (int)strlen(e.buf);
+    if (n) { e.buf[n - 1] = 0; return; }
+    if (e.minutes) e.minutes = false;
+}
+
+void entryBox(TimeEntry& e, bool minutes)
+{
+    entryCommit(e);
+    e.minutes = minutes;
+}
+
+void entryAmPm(TimeEntry& e, bool pm)
+{
+    if (pm && e.hh < 12) e.hh += 12;
+    if (!pm && e.hh >= 12) e.hh -= 12;
+}
+
 } // namespace gl

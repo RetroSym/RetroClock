@@ -13,8 +13,8 @@ EPOCHEAPSIZE    0x20000 0x1000000
 
 SOURCEPATH      ..\symbian
 SOURCE          app.cpp clockview.cpp clockmodel.cpp ringer.cpp engine.cpp bmputil.cpp
-SOURCE          scr_alarms.cpp scr_world.cpp scr_timers.cpp scr_stopwatch.cpp scr_bedtime.cpp scr_pages.cpp
-SOURCE          ui_gfx.cpp ui_log.cpp
+SOURCE          scr_alarms.cpp scr_alarmedit.cpp scr_world.cpp scr_timers.cpp scr_stopwatch.cpp scr_bedtime.cpp scr_pages.cpp
+SOURCE          ui_gfx.cpp ui_log.cpp tones.cpp
 
 SOURCEPATH      ..\core
 SOURCE          aa.cpp ctime.cpp zones.cpp clock.cpp vfont.cpp chime.cpp
@@ -36,3 +36,4 @@ LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib
 LIBRARY         avkon.lib ws32.lib apgrfx.lib fbscli.lib bitgdi.lib gdi.lib efsrv.lib bafl.lib
 LIBRARY         charconv.lib hal.lib estlib.lib libc.lib libm.lib
 LIBRARY         alarmclient.lib alarmshared.lib mediaclientaudio.lib hwrmvibraclient.lib
+LIBRARY         centralrepository.lib

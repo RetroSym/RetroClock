@@ -1,6 +1,6 @@
 // Alarms tab: the wake-up alarm on top, the other alarms below, + adds one.
 // Each card: days (or Today / Tomorrow / Not scheduled), the time, an on/off switch;
-// tapping a card opens it (days, label, delete).
+// tapping a card opens the alarm editor (scr_alarmedit: time, days, name, sound).
 #include "screens.h"
 #include "../core/ctime.h"
 
@@ -9,17 +9,16 @@ using namespace gl;
 namespace {
 
 enum { KIdNew = -1 };
-enum { KPartNone = 0, KPartTime, KPartToggle, KPartCard, KPartDay, KPartLabel, KPartDelete, KPartAddWake };
+enum { KPartNone = 0, KPartTime, KPartToggle, KPartCard, KPartAddWake };
 
-class CAlarms : public CListScreen, public MTextOwner
+class CAlarms : public CListScreen
     {
 public:
-    CAlarms(CClockView& aView) : CListScreen(aView), iOpen(0) {}
+    CAlarms(CClockView& aView) : CListScreen(aView) {}
     void Title(TDes& aOut) const { aOut.Copy(_L("Alarms")); }
     TBool Fab() const { return ETrue; }
     void FabPressed();
     void TimePicked(TInt aId, TInt aHh, TInt aMm);
-    void TextEntered(TInt aId, const TDesC& aText);
 protected:
     TInt ContentHeight(TInt aW);
     void DrawList(TUiPainter& aP, TInt aW, TInt aTop, const TRect& aArea);
@@ -31,7 +30,7 @@ private:
     void Header(TUiPainter* aP, TInt y, TInt aIcon, const TDesC& aText);
     void Toggle(Alarm& a);
     void SetToast(const Alarm& a);
-    TInt iOpen;             // id of the opened card, 0 none
+    void Open(const Alarm& a, TBool aNew);
     };
 
 TInt CAlarms::ContentHeight(TInt aW)
@@ -101,13 +100,11 @@ TInt CAlarms::Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, TIn
     return y - aTop + iView.U(100);     // room under the + button
     }
 
-TInt CAlarms::Card(TUiPainter* aP, TInt aW, TInt y, Alarm& a, const TPoint* aHit, TInt& aPart, TInt& aId, TInt& aArg)
+TInt CAlarms::Card(TUiPainter* aP, TInt aW, TInt y, Alarm& a, const TPoint* aHit, TInt& aPart, TInt& aId, TInt& /*aArg*/)
     {
     CClockView& v = iView;
-    TBool open = iOpen == a.id;
     TInt h = v.U(122);
-    TInt extra = open ? v.U(64) + v.U(52) + (a.wake ? 0 : v.U(52)) : 0;
-    TRect r(v.U(12), y, aW - v.U(12), y + h + extra);
+    TRect r(v.U(12), y, aW - v.U(12), y + h);
     TRect timeBox(r.iTl.iX + v.U(16), y + v.U(40), r.iTl.iX + v.U(200), y + v.U(104));
     TInt tx = r.iBr.iX - v.U(16) - v.U(52), ty = y + v.U(58);
     TRect tog = v.ToggleRect(tx, ty);
@@ -132,7 +129,7 @@ TInt CAlarms::Card(TUiPainter* aP, TInt aW, TInt y, Alarm& a, const TPoint* aHit
         Utf8(db, days);
         line.Append(days);
         aP->TextFit(r.iTl.iX + v.U(20), y + v.U(16), line, a.on ? KUiFg : KUiSub, v.U(14), r.Width() - v.U(80));
-        aP->Icon(open ? EIcUp : EIcDown, r.iBr.iX - v.U(32), y + v.U(26), v.U(18), KUiSub);
+        aP->Icon(EIcChevron, r.iBr.iX - v.U(28), y + v.U(26), v.U(16), KUiSub);
         v.DrawTime(*aP, r.iTl.iX + v.U(18), y + v.U(50), a.hh, a.mm, v.U(46),
                    a.on ? kVfLight : kVfThin, a.on ? KUiFg : KUiDim, v.U(20));
         v.DrawToggle(*aP, tx, ty, a.on);
@@ -143,54 +140,6 @@ TInt CAlarms::Card(TUiPainter* aP, TInt aW, TInt y, Alarm& a, const TPoint* aHit
         if (tog.Contains(*aHit)) aPart = KPartToggle;
         else if (timeBox.Contains(*aHit)) aPart = KPartTime;
         else aPart = KPartCard;
-        }
-    if (open)
-        {
-        TInt yy = y + h - v.U(4);
-        // day chips: S M T W T F S (Sunday first, as on the phone's own clock)
-        TInt cs = v.U(36);
-        TInt gap = (r.Width() - v.U(32) - 7 * cs) / 6;
-        for (TInt k = 0; k < 7; k++)
-            {
-            TInt wd = (k + 6) % 7;          // 6 = Sunday
-            TInt bit = 1 << wd;
-            TInt cx = r.iTl.iX + v.U(16) + k * (cs + gap) + cs / 2;
-            TInt cy = yy + cs / 2 + v.U(8);
-            TBool sel = (a.days & bit) != 0;
-            if (aP)
-                {
-                if (sel) aP->Circle(cx, cy, cs / 2, KUiAcc);
-                else aP->Ring(cx, cy, cs / 2, KUiLine, v.U(1));
-                TBuf<2> l;
-                Utf8(weekdayLetter(wd), l);
-                aP->TextCentre(cx, cy - v.U(8), l, sel ? KUiOnAcc : KUiFg, v.U(14), ETrue);
-                }
-            TRect cr(cx - cs / 2 - gap / 2, cy - cs / 2 - v.U(6), cx + cs / 2 + gap / 2, cy + cs / 2 + v.U(6));
-            if (aHit && cr.Contains(*aHit) && (aPart == KPartCard || aPart == KPartNone)) { aPart = KPartDay; aId = a.id; aArg = bit; }
-            }
-        yy += v.U(64);
-        // label
-        TRect lr(r.iTl.iX, yy, r.iBr.iX, yy + v.U(52));
-        if (aP)
-            {
-            aP->Icon(EIcLabel, r.iTl.iX + v.U(32), lr.Center().iY, v.U(20), KUiSub);
-            TBuf<48> lb;
-            if (a.label[0]) Utf8(a.label, lb);
-            else lb.Copy(_L("Add label"));
-            aP->TextFit(r.iTl.iX + v.U(60), lr.Center().iY - v.U(9), lb, a.label[0] ? KUiFg : KUiSub, v.U(15), r.Width() - v.U(80));
-            }
-        if (aHit && lr.Contains(*aHit) && aPart == KPartCard) aPart = KPartLabel;
-        yy += v.U(52);
-        if (!a.wake)
-            {
-            TRect dr(r.iTl.iX, yy, r.iBr.iX, yy + v.U(52));
-            if (aP)
-                {
-                aP->Icon(EIcTrash, r.iTl.iX + v.U(32), dr.Center().iY, v.U(20), KUiSub);
-                aP->Text(r.iTl.iX + v.U(60), dr.Center().iY - v.U(9), _L("Delete"), KUiFg, v.U(15));
-                }
-            if (aHit && dr.Contains(*aHit) && aPart == KPartCard) aPart = KPartDelete;
-            }
         }
     return r.iBr.iY + v.U(10);
     }
@@ -213,6 +162,13 @@ void CAlarms::Toggle(Alarm& a)
     SetToast(a);
     }
 
+void CAlarms::Open(const Alarm& a, TBool aNew)
+    {
+    CScreen* page = NULL;
+    TRAPD(err, page = NewAlarmEditorL(iView, a.id, aNew));
+    if (err == KErrNone) iView.Push(page);
+    }
+
 void CAlarms::Tap(const TPoint& aPt)
     {
     TInt part, id, arg;
@@ -229,23 +185,7 @@ void CAlarms::Tap(const TPoint& aPt)
         {
     case KPartToggle: Toggle(*a); break;
     case KPartTime: iView.PickTime(this, a->id, a->hh, a->mm, a->wake ? _L("Wake up") : _L("Alarm")); break;
-    case KPartCard: iOpen = iOpen == a->id ? 0 : a->id; break;
-    case KPartDay:
-        a->days ^= arg;
-        iView.Clock().AlarmEdited(*a);
-        break;
-    case KPartLabel:
-        {
-        TBuf<48> lb;
-        Utf8(a->label, lb);
-        iView.Push(NewTextPageL(iView, *this, a->id, _L("Label"), lb));
-        break;
-        }
-    case KPartDelete:
-        iOpen = 0;
-        iView.Clock().DeleteAlarm(a->id);
-        iView.Toast(_L("Alarm deleted"));
-        break;
+    case KPartCard: Open(*a, EFalse); return;
     default: break;
         }
     iView.Redraw();
@@ -266,7 +206,10 @@ void CAlarms::TimePicked(TInt aId, TInt aHh, TInt aMm)
         if (!a) { iView.Toast(_L("No room for more alarms")); return; }
         a->on = true;
         if (aId == -2) { a->wake = true; a->days = kEveryDay; }
-        iOpen = a->id;
+        iView.Clock().AlarmEdited(*a);
+        SetToast(*a);
+        Open(*a, ETrue);        // days, name, sound
+        return;
         }
     else
         {
@@ -279,14 +222,6 @@ void CAlarms::TimePicked(TInt aId, TInt aHh, TInt aMm)
     iView.Clock().AlarmEdited(*a);
     SetToast(*a);
     iView.Redraw();
-    }
-
-void CAlarms::TextEntered(TInt aId, const TDesC& aText)
-    {
-    Alarm* a = findAlarm(iView.S(), aId);
-    if (!a) return;
-    UiToUtf8(aText, a->label, sizeof(a->label));
-    iView.Clock().AlarmEdited(*a);
     }
 
 } // namespace

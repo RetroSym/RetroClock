@@ -53,7 +53,9 @@ private:
     void Listen();
     void Reconcile();
     void ClearSrv(gl::i32* aIds, TInt& aCount);
-    TInt AddSrv(const gl::SrvEntry& aEntry, const TDesC& aMsg, TBool aWake, gl::i32& aId);
+    TInt AddSrv(const gl::SrvEntry& aEntry, const TDesC& aMsg, TBool aLoud, gl::i32& aId);
+    TBool NeedsResend(gl::i32 aId);
+    void Upgrade();
     void DeleteSrv(gl::i32 aId);
     TBool SrvActive(gl::i32 aId);
     static bool SrvExists(void* aSelf, gl::i32 aId);

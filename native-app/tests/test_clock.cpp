@@ -291,5 +291,83 @@ int main()
     CHECK_INT((int)strlen(r.alarms[0].label) % 2, 0);
     CHECK((int)strlen(r.alarms[0].label) <= kLabelCap - 1);
 
+    // ---- alarm tones
+    CHECK(isToneFile("Nokia tune.aac"));
+    CHECK(isToneFile("x.MP3"));
+    CHECK(isToneFile("a.b.wav"));
+    CHECK(!isToneFile("readme.txt"));
+    CHECK(!isToneFile("noext"));
+    CHECK(!isToneFile(".aac"));
+    CHECK(!isToneFile("tone.aac.bak"));
+    {
+        char tb[64];
+        Text tt(tb, sizeof(tb));
+        toneTitle("Z:\\data\\sounds\\digital\\Nokia_tune.aac", tt);
+        CHECK_STR(tt.str(), "Nokia tune");
+        tt.clear(); toneTitle("E:/Sounds/Digital/ Wake__up_ .mp3", tt);
+        CHECK_STR(tt.str(), "Wake up");
+        tt.clear(); toneTitle("C:\\no_ext", tt);
+        CHECK_STR(tt.str(), "no ext");
+        tt.clear(); toneTitle("beep.v2.wav", tt);
+        CHECK_STR(tt.str(), "beep.v2");
+    }
+
+    // ---- typing a time
+    {
+        TimeEntry e;
+        // 12 h: "8" goes straight to minutes (no 8x hour), "3" "0" -> 8:30, am kept
+        entryStart(e, 9, 0, false);
+        entryDigit(e, 8);
+        CHECK(e.minutes); CHECK_INT(e.hh, 8);
+        entryDigit(e, 3); CHECK_STR(e.buf, "3"); CHECK_INT(e.mm, 0);
+        entryDigit(e, 0); CHECK_INT(e.mm, 30); CHECK_STR(e.buf, "");
+        // pm kept when typing the hour
+        entryStart(e, 21, 15, false);
+        entryDigit(e, 1); CHECK(!e.minutes); CHECK_STR(e.buf, "1");
+        entryDigit(e, 1); CHECK(e.minutes); CHECK_INT(e.hh, 23);
+        // 12 pm is 12, 12 am is 0
+        entryStart(e, 13, 0, false);
+        entryDigit(e, 1); entryDigit(e, 2); CHECK_INT(e.hh, 12);
+        entryStart(e, 1, 0, false);
+        entryDigit(e, 1); entryDigit(e, 2); CHECK_INT(e.hh, 0);
+        // "13" in 12 h starts again from 3, which is a whole hour
+        entryStart(e, 7, 0, false);
+        entryDigit(e, 1); entryDigit(e, 3);
+        CHECK(e.minutes); CHECK_INT(e.hh, 3);
+        // "00" is no 12 h hour: dropped
+        entryStart(e, 7, 0, false);
+        entryDigit(e, 0); entryDigit(e, 0);
+        CHECK(!e.minutes); CHECK_INT(e.hh, 7); CHECK_STR(e.buf, "");
+        // 24 h: "0" "7" -> 07, "2" "3" -> 23, "2" "5" -> 2 then 5 goes to minutes? no: 25 > 23 starts again from 5
+        entryStart(e, 12, 0, true);
+        entryDigit(e, 0); entryDigit(e, 7); CHECK_INT(e.hh, 7); CHECK(e.minutes);
+        entryStart(e, 12, 0, true);
+        entryDigit(e, 2); entryDigit(e, 3); CHECK_INT(e.hh, 23);
+        entryStart(e, 12, 0, true);
+        entryDigit(e, 2); entryDigit(e, 5); CHECK_INT(e.hh, 5); CHECK(e.minutes);
+        // minutes: "7" waits (70 > 59, so 7 alone is a whole minute) -> 07
+        entryStart(e, 6, 0, true);
+        entryBox(e, true);
+        entryDigit(e, 7); CHECK_INT(e.mm, 7); CHECK_STR(e.buf, "");
+        entryDigit(e, 4); entryDigit(e, 5); CHECK_INT(e.mm, 45);
+        // "6" "1": 61 > 59 -> 1 (waits for a second digit)
+        entryDigit(e, 6); CHECK_INT(e.mm, 6);
+        entryDigit(e, 1); CHECK_STR(e.buf, "1");
+        entryCommit(e); CHECK_INT(e.mm, 1);
+        // backspace: drops a typed digit, then back to the hour box
+        entryStart(e, 6, 0, true);
+        entryBox(e, true);
+        entryDigit(e, 3); entryBack(e); CHECK_STR(e.buf, ""); CHECK(e.minutes);
+        entryBack(e); CHECK(!e.minutes);
+        // a tap on the other box takes a pending digit
+        entryStart(e, 6, 0, true);
+        entryDigit(e, 1); entryBox(e, true); CHECK_INT(e.hh, 1); CHECK(e.minutes);
+        // am / pm
+        entryStart(e, 6, 0, false);
+        entryAmPm(e, true); CHECK_INT(e.hh, 18);
+        entryAmPm(e, true); CHECK_INT(e.hh, 18);
+        entryAmPm(e, false); CHECK_INT(e.hh, 6);
+    }
+
     TEST_DONE("clock");
 }
