@@ -188,14 +188,43 @@ i64 nextBedtime(const Bedtime& b, i64 nowLocal)
 }
 
 // ------------------------------------------------------------------ state
-static void copyLabel(char* dst, const char* src)
+static void copyLabel(char* dst, const char* src, int cap = kLabelCap)
 {
     int n = 0;
-    while (src && src[n] && n < kLabelCap - 1) { dst[n] = src[n]; n++; }
+    while (src && src[n] && n < cap - 1) { dst[n] = src[n]; n++; }
     // do not cut a UTF-8 sequence in half
     while (n > 0 && (dst[n - 1] & 0xC0) == 0x80) n--;
     if (n > 0 && (dst[n - 1] & 0xC0) == 0xC0) n--;
     dst[n] = 0;
+}
+
+void alarmDefaults(Alarm& a)
+{
+    a.tone[0] = 0;
+    a.volume = 7;
+    a.rising = true;
+    a.vibrate = true;
+}
+
+i64 alarmNextDue(const Alarm& a, i64 nowLocal)
+{
+    if (!a.on) return 0;
+    return nextOccurrence(nowLocal, a.hh, a.mm, a.days & kEveryDay);
+}
+
+int ringVolume(int aVolume, bool aRising, i64 aMsRinging, int aMax)
+{
+    if (aVolume < 1) aVolume = 1;
+    if (aVolume > 10) aVolume = 10;
+    int full = (int)((i64)aMax * aVolume / 10);
+    if (full < 1) full = aMax > 0 ? 1 : 0;
+    if (!aRising) return full;
+    const i64 kRise = 30000;
+    if (aMsRinging < 0) aMsRinging = 0;
+    if (aMsRinging >= kRise) return full;
+    int low = full / 10;
+    if (low < 1) low = full > 0 ? 1 : 0;
+    return low + (int)((i64)(full - low) * aMsRinging / kRise);
 }
 
 void clockInit(ClockState& s)
@@ -203,6 +232,10 @@ void clockInit(ClockState& s)
     memset(&s, 0, sizeof(s));
     s.nextId = 1;
     s.vibrate = true;
+    s.snoozeMin = 10;
+    s.silenceMin = 10;
+    s.backup = true;
+    s.version = 2;
     Alarm* w = addAlarm(s, 6, 0);
     w->days = kEveryDay;
     w->wake = true;
@@ -220,6 +253,7 @@ Alarm* addAlarm(ClockState& s, int hh, int mm)
     a.id = s.nextId++;
     a.hh = hh;
     a.mm = mm;
+    alarmDefaults(a);
     return &a;
 }
 
@@ -340,6 +374,10 @@ void removeCity(ClockState& s, int city)
 // sw=running,startUtc,accMs        lap=totalMs (in order)
 // city=Name, Region
 // bed=hh,mm,days,reminder,beforeMin,srv;srv;...
+// v=2: ring=snoozeMin,silenceMin,backup
+//      asnd=id,volume,rising,vibrate,snoozeUntil,srvMain,srvBackup,srvSnooze,srvSnoozeBackup,tone
+//      (after its alarm= line; alarm= srv ids are 0.1.x entries still to delete)
+//      tbk=timerId,srvBackup
 // Labels have line breaks turned into spaces.
 
 namespace {
@@ -406,7 +444,7 @@ public:
         int n = 0;
         while (m_p < m_e && n < cap - 1) out[n++] = *m_p++;
         out[n] = 0;
-        copyLabel(out, out);
+        copyLabel(out, out, cap);
     }
 private:
     void skip() { while (m_p < m_e && *m_p != ',') m_p++; if (m_p < m_e) m_p++; }
@@ -432,7 +470,8 @@ bool key(const char* p, const char* e, const char* k, const char*& val)
 int saveState(const ClockState& s, char* buf, int cap)
 {
     Out o(buf, cap);
-    o.s("v=1\n");
+    o.s("v=2\n");
+    o.s("ring=").n(s.snoozeMin).c(',').n(s.silenceMin).c(',').n(s.backup ? 1 : 0).c('\n');
     o.s("h24=").n(s.h24 ? 1 : 0).c('\n');
     o.s("vib=").n(s.vibrate ? 1 : 0).c('\n');
     o.s("tab=").n(s.tab).c('\n');
@@ -443,12 +482,17 @@ int saveState(const ClockState& s, char* buf, int cap)
             .n(a.on ? 1 : 0).c(',').n(a.wake ? 1 : 0).c(',');
         ids(o, a.srv, a.srvCount);
         o.c(',').label(a.label).c('\n');
+        o.s("asnd=").n(a.id).c(',').n(a.volume).c(',').n(a.rising ? 1 : 0).c(',')
+            .n(a.vibrate ? 1 : 0).c(',').n(a.snoozeUntil).c(',').n(a.srvMain).c(',')
+            .n(a.srvBackup).c(',').n(a.srvSnooze).c(',').n(a.srvSnoozeBackup).c(',')
+            .label(a.tone).c('\n');
     }
     for (int i = 0; i < s.timerCount; i++)
     {
         const Timer& t = s.timers[i];
         o.s("timer=").n(t.id).c(',').n(t.totalMs).c(',').n(t.state).c(',').n(t.leftMs).c(',')
             .n(t.endUtc).c(',').n(t.srv).c(',').label(t.label).c('\n');
+        if (t.srvBackup) o.s("tbk=").n(t.id).c(',').n(t.srvBackup).c('\n');
     }
     o.s("sw=").n(s.sw.running ? 1 : 0).c(',').n(s.sw.startUtc).c(',').n(s.sw.accMs).c('\n');
     for (int i = 0; i < s.sw.laps; i++) o.s("lap=").n(s.sw.lapTotal[i]).c('\n');
@@ -479,7 +523,38 @@ void loadState(ClockState& s, const char* text, int len)
         const char* le = e;
         if (le > p && le[-1] == '\r') le--;
         const char* v;
-        if (key(p, le, "h24", v)) { Fields f(v, le); s.h24 = f.num() != 0; }
+        if (key(p, le, "v", v)) { Fields f(v, le); s.version = (int)f.num(); }
+        else if (key(p, le, "h24", v)) { Fields f(v, le); s.h24 = f.num() != 0; }
+        else if (key(p, le, "ring", v))
+        {
+            Fields f(v, le);
+            s.snoozeMin = clampi(f.num(), 1, 60);
+            s.silenceMin = clampi(f.num(), 1, 60);
+            s.backup = f.num() != 0;
+        }
+        else if (key(p, le, "asnd", v))
+        {
+            Fields f(v, le);
+            Alarm* a = findAlarm(s, (int)f.num());
+            if (a)
+            {
+                a->volume = clampi(f.num(), 1, 10);
+                a->rising = f.num() != 0;
+                a->vibrate = f.num() != 0;
+                a->snoozeUntil = f.num();
+                a->srvMain = (i32)f.num();
+                a->srvBackup = (i32)f.num();
+                a->srvSnooze = (i32)f.num();
+                a->srvSnoozeBackup = (i32)f.num();
+                f.rest(a->tone, kToneCap);
+            }
+        }
+        else if (key(p, le, "tbk", v))
+        {
+            Fields f(v, le);
+            Timer* t = findTimer(s, (int)f.num());
+            if (t) t->srvBackup = (i32)f.num();
+        }
         else if (key(p, le, "vib", v)) { Fields f(v, le); s.vibrate = f.num() != 0; }
         else if (key(p, le, "tab", v)) { Fields f(v, le); s.tab = clampi(f.num(), 0, 4); }
         else if (key(p, le, "alarm", v))
@@ -498,6 +573,7 @@ void loadState(ClockState& s, const char* text, int len)
                 a.wake = f.num() != 0;
                 a.srvCount = f.ids(a.srv, kMaxSrv);
                 f.rest(a.label, kLabelCap);
+                alarmDefaults(a);
                 if (a.id > 0)
                 {
                     if (a.wake && wakeAlarm(s)) a.wake = false;

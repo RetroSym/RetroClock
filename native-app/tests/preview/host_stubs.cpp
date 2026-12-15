@@ -20,7 +20,9 @@ void UiWatchdogStart() {}
 void UiWatchdogStop() {}
 CRinger* CRinger::NewL() { return new CRinger; }
 CRinger::~CRinger() {}
-void CRinger::Start(TBool) { iOn = ETrue; }
+void CRinger::Start(TBool) { iOn = ETrue; iMode = ETimer; }
+void CRinger::StartAlarm(const TDesC&, TInt, TBool, TBool) { iOn = ETrue; iMode = EAlarm; }
+void CRinger::Preview(const TDesC& aTone, TInt) { iOn = ETrue; iMode = EPreview; iTone.Copy(aTone); }
 void CRinger::Stop() { iOn = EFalse; }
 void CRinger::ConstructL() {}
 void CRinger::MapcInitComplete(TInt, const TTimeIntervalMicroSeconds&) {}
@@ -39,27 +41,26 @@ static const char* const KHostTones[] = {
     "Z:\\Data\\Sounds\\Digital\\Sunrise.aac", "Z:\\Data\\Sounds\\Digital\\Wake_up.aac", 0 };
 static void HostPath(const char* a, TDes& o) { o.Zero(); for (; *a && o.Length() < o.MaxLength(); a++) o.Append(TChar(*a)); }
 CTones* CTones::NewL(RFs& aFs) { CTones* t = new CTones(aFs); t->ConstructL(); return t; }
-void CTones::ConstructL() { Refresh(); }
-CTones::~CTones() {}
+void CTones::ConstructL() { iPlayer = CRinger::NewL(); Refresh(); }
+CTones::~CTones() { delete iPlayer; }
 void CTones::Refresh()
     {
     iCount = 0;
     for (TInt i = 0; KHostTones[i]; i++) { HostPath(KHostTones[i], iPath[i]); iBuiltin[i] = KHostTones[i][0] == 'Z'; iCount++; }
-    HostPath("Z:\\Data\\Sounds\\Digital\\Alarm.aac", iCurrent);
-    iCanSet = getenv("PREVIEW_CANSET") != 0;
+    // PREVIEW_PLAYING=n: show sound n (-1 chime) playing
+    const char* pp = getenv("PREVIEW_PLAYING");
+    if (pp) { TInt n = atoi(pp); if (n < 0) iPreview.Zero(); else iPreview.Copy(iPath[n]); iPlayer->Preview(iPreview, 7); }
     }
 void CTones::AddDir(const TDesC&, TBool) {}
 void CTones::Name(TInt aIdx, TDes& aOut) const { ToneName(iPath[aIdx], aOut); }
-TInt CTones::CurrentIdx() const { for (TInt i = 0; i < iCount; i++) if (iPath[i].Compare(iCurrent) == 0) return i; return -1; }
-void CTones::CurrentName(TDes& aOut) const { ToneName(iCurrent, aOut); }
-TInt CTones::Set(TInt aIdx) { if (!iCanSet) return KErrPermissionDenied; iCurrent.Copy(iPath[aIdx]); return KErrNone; }
-void CTones::Preview(TInt aIdx) { iPreview = aIdx; }
-void CTones::StopPreview() { iPreview = -1; }
-TInt CTones::Previewing() const { return iPreview; }
-TInt CTones::StopCb(TAny*) { return 0; }
-TInt CTones::OpenClockSettings() { return KErrNone; }
+void CTones::Preview(const TDesC& aTone, TInt aVolume) { iPreview.Copy(aTone); iPlayer->Preview(aTone, aVolume); }
+void CTones::StopPreview() { iPlayer->Stop(); }
+TBool CTones::Previewing() const { return iPlayer->Previewing(); }
+TBool CTones::Previewing(const TDesC& aTone) const { return iPlayer->Previewing() && iPreview.CompareF(aTone) == 0; }
 void ToneName(const TDesC& aPath, TDes& aOut)
     {
+    if (aPath.Length() == 0) { aOut.Copy(_L("Chime")); return; }
+    if (aPath.Compare(_L("-")) == 0) { aOut.Copy(_L("Silent")); return; }
     char p[512]; TInt n = 0;
     for (TInt i = 0; i < aPath.Length() && n < 510; i++) p[n++] = (char)aPath[i];
     p[n] = 0;

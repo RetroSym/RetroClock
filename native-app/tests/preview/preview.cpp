@@ -61,6 +61,8 @@ int main(int argc, char** argv)
         std::string c = argv[i];
         if (c == "demo") { Demo(v->S(), v->iClock->NowUtcMs()); v->ClockChanged(); for (TInt k = 0; k < 5; k++) v->iRoots[k]->ClockChanged(); }
         else if (c == "h24") v->S().h24 = true;
+        else if (c == "ring") { v->AlarmRinging(v->S().alarms[atoi(argv[++i])].id); Settle(v); }
+        else if (c == "snz") { gl::Alarm& a = v->S().alarms[atoi(argv[++i])]; TInt64 t = v->iClock->NowLocal() + 60 * atoi(argv[++i]); a.snoozeUntil = t - t % 60; v->ClockChanged(); }
         else if (c == "tab") { v->SetTab(atoi(argv[++i])); Settle(v); }
         else if (c == "tap") { int x = atoi(argv[++i]), y = atoi(argv[++i]); Pointer(v, TPointerEvent::EButton1Down, x, y); Advance(80000); Pointer(v, TPointerEvent::EButton1Up, x, y); Settle(v); }
         else if (c == "drag") { int x1 = atoi(argv[++i]), y1 = atoi(argv[++i]), x2 = atoi(argv[++i]), y2 = atoi(argv[++i]);

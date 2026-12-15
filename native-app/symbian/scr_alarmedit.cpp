@@ -1,6 +1,6 @@
 // The alarm editor (opened from an alarm's card, and right after + adds one) and the
-// alarm sound page. The editor works on a copy: Save sends it to the phone's alarm
-// service, the back arrow leaves the alarm as it was.
+// alarm's sound page (sound, volume, rising volume, with a preview on each tap). The editor
+// and its sound page work on a copy: Save keeps it, the back arrow leaves the alarm as it was.
 #include "screens.h"
 #include "tones.h"
 #include "../core/ctime.h"
@@ -24,8 +24,19 @@ void UntilText(CClockView& v, const Alarm& a, TDes& aOut)
     if (m || !h) { if (h) aOut.Append(' '); aOut.AppendNum(m); aOut.Append(_L(" min")); }
     }
 
+// "Morning birds, volume 7"
+void SoundText(const Alarm& a, TDes& aOut)
+    {
+    TFileName tone;
+    Utf8(a.tone, tone);
+    ToneName(tone, aOut);
+    if (a.tone[0] == '-' && !a.tone[1]) return;     // silent
+    aOut.Append(_L(", volume "));
+    aOut.AppendNum(a.volume);
+    }
+
 // ------------------------------------------------------------------ editor
-enum { KEdNone = 0, KEdTime, KEdToggle, KEdDay, KEdName, KEdSound, KEdDelete, KEdSave };
+enum { KEdNone = 0, KEdTime, KEdToggle, KEdDay, KEdName, KEdSound, KEdVibrate, KEdDelete, KEdSave };
 
 class CAlarmEditor : public CScreen, public MTextOwner
     {
@@ -46,7 +57,7 @@ public:
 private:
     struct TLay
         {
-        TRect time, edit, status, toggle, days[7], name, sound, del, save;
+        TRect time, edit, status, toggle, days[7], name, sound, vibrate, vibToggle, del, save;
         TInt dayBit[7];
         TInt toggleX, toggleY;
         };
@@ -96,6 +107,10 @@ void CAlarmEditor::Layout(TUiPainter* aP, TLay& k)
     k.name.SetRect(v.U(12), y, w - v.U(12), y + rh);
     y += rh + v.U(8);
     k.sound.SetRect(v.U(12), y, w - v.U(12), y + rh);
+    y += rh + v.U(8);
+    TInt vh = v.U(56);
+    k.vibrate.SetRect(v.U(12), y, w - v.U(12), y + vh);
+    k.vibToggle = v.ToggleRect(w - v.U(80), y + (vh - v.U(32)) / 2);
     // Delete and Save at the bottom
     TInt by = iArea.iBr.iY - v.U(72);
     TInt bh = v.U(52);
@@ -161,9 +176,14 @@ void CAlarmEditor::Draw(TUiPainter& aP, const TRect& aArea)
     if (iA.label[0]) Utf8(iA.label, nm);
     else nm.Copy(_L("None"));
     Row(aP, k.name, EIcLabel, _L("Alarm name"), nm, iPress == KEdName);
-    TBuf<KMaxFileName> tone;
-    v.Tones().CurrentName(tone);
-    Row(aP, k.sound, EIcBell, _L("Sound"), tone, iPress == KEdSound);
+    TBuf<KMaxFileName + 24> snd;
+    SoundText(iA, snd);
+    Row(aP, k.sound, EIcBell, _L("Sound"), snd, iPress == KEdSound);
+    TRect& vr = k.vibrate;
+    aP.RRect(vr.iTl.iX, vr.iTl.iY, vr.iBr.iX, vr.iBr.iY, v.U(18), iPress == KEdVibrate ? KUiCard2 : KUiCard);
+    aP.Icon(EIcVibrate, vr.iTl.iX + v.U(28), vr.Center().iY, v.U(22), KUiSub);
+    aP.Text(vr.iTl.iX + v.U(56), vr.Center().iY - v.U(10), _L("Vibrate"), KUiFg, v.U(16));
+    v.DrawToggle(aP, k.vibToggle.iTl.iX, k.vibToggle.iTl.iY, iA.vibrate);
     // buttons
     if (k.del.Width())
         v.DrawPill(aP, k.del, _L("Delete"), iPress == KEdDelete ? KUiCard2 : KUiCard, KUiErr, v.U(16));
@@ -185,6 +205,7 @@ TInt CAlarmEditor::HitAt(const TPoint& aPt, TInt& aArg)
         }
     if (k.name.Contains(aPt)) return KEdName;
     if (k.sound.Contains(aPt)) return KEdSound;
+    if (k.vibrate.Contains(aPt)) return KEdVibrate;
     if (k.del.Width() && k.del.Contains(aPt)) return KEdDelete;
     if (k.save.Contains(aPt)) return KEdSave;
     return KEdNone;
@@ -223,7 +244,13 @@ void CAlarmEditor::Touch(TInt aType, const TPoint& aPt, TInt64 /*aT*/)
         break;
         }
     case KEdSound:
-        iView.Push(NewSoundPageL(iView));
+        iView.Push(NewSoundPageL(iView, iA));
+        break;
+    case KEdVibrate:
+        if (iA.vibrate && iA.tone[0] == '-' && !iA.tone[1])
+            iView.Toast(_L("A silent alarm needs vibration"));
+        else
+            iA.vibrate = !iA.vibrate;
         break;
     case KEdDelete:
         {
@@ -253,6 +280,10 @@ void CAlarmEditor::Save()
         a->days = iA.days;
         a->on = iA.on;
         Mem::Copy(a->label, iA.label, sizeof(a->label));
+        Mem::Copy(a->tone, iA.tone, sizeof(a->tone));
+        a->volume = iA.volume;
+        a->rising = iA.rising;
+        a->vibrate = iA.vibrate;
         v.Clock().AlarmEdited(*a);
         TBuf<96> st;
         if (a->on) { UntilText(v, *a, st); v.Toast(st); }
@@ -275,20 +306,25 @@ void CAlarmEditor::TextEntered(TInt /*aId*/, const TDesC& aText)
     }
 
 // ------------------------------------------------------------------ alarm sound
+// The volume and "gradually increase" stay at the top; the sounds scroll under them.
+// Tapping a sound chooses it and plays it at the chosen volume; tapping it again stops it.
 class CSoundPage : public CListScreen
     {
 public:
-    CSoundPage(CClockView& aView) : CListScreen(aView), iPressed(-9), iShown(-1) {}
+    CSoundPage(CClockView& aView, Alarm& aAlarm)
+        : CListScreen(aView), iA(aAlarm), iPressed(KHitNone), iShown(EFalse), iPanel(EFalse), iPanelPress(0) {}
     ~CSoundPage() { iView.Tones().StopPreview(); }
     void Title(TDes& aOut) const { aOut.Copy(_L("Alarm sound")); }
     TBool Page() const { return ETrue; }
+    void Draw(TUiPainter& aP, const TRect& aArea);
+    void Touch(TInt aType, const TPoint& aPt, TInt64 aT);
     TBool Animate(TInt64 aNow)
         {
         TBool more = CListScreen::Animate(aNow);
         // the preview stops by itself: keep drawing until it has
-        TInt p = iView.Tones().Previewing();
+        TBool p = iView.Tones().Previewing();
         if (p != iShown) { iShown = p; more = ETrue; }
-        return more || p >= 0;
+        return more || p;
         }
 protected:
     TInt ContentHeight(TInt aW) { TInt hit; return Layout(NULL, aW, 0, NULL, hit); }
@@ -305,18 +341,142 @@ protected:
         }
     void Tap(const TPoint& aPt);
 private:
-    enum { KHitNone = -9, KHitSettings = -2 };
-    // draws (aP) or finds the row at aHit (content coordinates): a tone index, KHitSettings
+    enum { KHitNone = -9, KHitChime = -2, KHitSilent = -3 };
+    enum { KPanelSlider = 1, KPanelRising };
+    struct TPanel { TRect box, track, slider, rising, toggle; };
+    void PanelLayout(const TRect& aArea, TPanel& k) const;
+    void DrawPanel(TUiPainter& aP, const TPanel& k);
+    void SetVolumeAt(TInt aX, const TPanel& k);
+    // draws (aP) or finds the row at aHit (content coordinates): a tone index, KHitChime, KHitSilent
     TInt Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, TInt& aOut);
     TInt Section(TUiPainter* aP, TInt y, const TDesC& aTitle);
+    void ToneRow(TUiPainter* aP, TInt aW, TInt y, TInt aHitId, const TDesC& aTone, const TDesC& aName, TInt aIcon);
+    void Choose(const TDesC& aTone);
+    TBool Chosen(const TDesC& aTone) const;
+    void PlayChosen();
+    Alarm& iA;
     TInt iPressed;
-    TInt iShown;
+    TBool iShown;
+    TRect iFull;                // the page's area (the panel, then the list)
+    TBool iPanel;               // the finger went down on the panel
+    TInt iPanelPress;
     };
+
+void CSoundPage::PanelLayout(const TRect& aArea, TPanel& k) const
+    {
+    CClockView& v = iView;
+    TInt w = aArea.Width();
+    TInt y = aArea.iTl.iY;
+    k.box.SetRect(0, y, w, y + v.U(132));
+    k.slider.SetRect(0, y + v.U(30), w, y + v.U(76));
+    k.track.SetRect(v.U(64), y + v.U(52), w - v.U(36), y + v.U(54));
+    k.rising.SetRect(0, y + v.U(78), w, y + v.U(126));
+    k.toggle = v.ToggleRect(w - v.U(76), y + v.U(86));
+    }
+
+void CSoundPage::DrawPanel(TUiPainter& aP, const TPanel& k)
+    {
+    CClockView& v = iView;
+    TInt w = k.box.Width();
+    TInt y = k.box.iTl.iY;
+    aP.Text(v.U(24), y + v.U(10), _L("Volume"), KUiAcc, v.U(14), ETrue);
+    TBuf<8> num;
+    num.AppendNum(iA.volume);
+    aP.TextRight(w - v.U(24), y + v.U(10), num, KUiSub, v.U(14), ETrue);
+    // speaker, track, knob
+    TInt cy = k.track.Center().iY;
+    aP.Icon(EIcBell, v.U(36), cy, v.U(20), KUiSub);
+    TInt x1 = k.track.iTl.iX, x2 = k.track.iBr.iX;
+    TInt kx = x1 + (x2 - x1) * (iA.volume - 1) / 9;
+    aP.RRect(x1, cy - v.U(3), x2, cy + v.U(3), v.U(3), KUiCard2);
+    aP.RRect(x1, cy - v.U(3), kx, cy + v.U(3), v.U(3), KUiAcc);
+    aP.Circle(kx, cy, iPanelPress == KPanelSlider ? v.U(13) : v.U(11), KUiAcc);
+    // rising volume
+    if (iPanelPress == KPanelRising)
+        aP.Rect(0, k.rising.iTl.iY, w, k.rising.iBr.iY, KUiCard);
+    aP.TextFit(v.U(24), k.rising.Center().iY - v.U(10), _L("Gradually increase volume"), KUiFg, v.U(16), k.toggle.iTl.iX - v.U(36));
+    v.DrawToggle(aP, k.toggle.iTl.iX, k.toggle.iTl.iY, iA.rising);
+    aP.Rect(0, k.box.iBr.iY - v.U(1), w, k.box.iBr.iY, KUiLine);
+    }
+
+void CSoundPage::Draw(TUiPainter& aP, const TRect& aArea)
+    {
+    iFull = aArea;
+    TPanel k;
+    PanelLayout(aArea, k);
+    DrawPanel(aP, k);
+    TRect list(aArea.iTl.iX, k.box.iBr.iY, aArea.iBr.iX, aArea.iBr.iY);
+    CListScreen::Draw(aP, list);
+    }
+
+void CSoundPage::SetVolumeAt(TInt aX, const TPanel& k)
+    {
+    TInt x1 = k.track.iTl.iX, x2 = k.track.iBr.iX;
+    TInt v = 1 + ((aX - x1) * 9 + (x2 - x1) / 2) / Max(1, x2 - x1);
+    iA.volume = Max(1, Min(10, v));
+    }
+
+void CSoundPage::Touch(TInt aType, const TPoint& aPt, TInt64 aT)
+    {
+    TPanel k;
+    PanelLayout(iFull, k);
+    if (aType == ETouchDown) iPanel = k.box.Contains(aPt);
+    if (!iPanel) { CListScreen::Touch(aType, aPt, aT); return; }
+    if (aType == ETouchDown)
+        {
+        iPanelPress = k.slider.Contains(aPt) ? KPanelSlider : (k.rising.Contains(aPt) ? KPanelRising : 0);
+        if (iPanelPress == KPanelSlider)
+            {
+            iView.Tones().StopPreview();
+            SetVolumeAt(aPt.iX, k);
+            }
+        }
+    else if (aType == ETouchMove)
+        {
+        if (iPanelPress == KPanelSlider) SetVolumeAt(aPt.iX, k);
+        else if (iPanelPress == KPanelRising && !k.rising.Contains(aPt)) iPanelPress = 0;
+        }
+    else
+        {
+        if (iPanelPress == KPanelSlider)
+            {
+            SetVolumeAt(aPt.iX, k);
+            PlayChosen();                   // hear the new volume
+            }
+        else if (iPanelPress == KPanelRising && k.rising.Contains(aPt))
+            iA.rising = !iA.rising;
+        iPanelPress = 0;
+        iPanel = EFalse;
+        }
+    iView.Redraw();
+    }
 
 TInt CSoundPage::Section(TUiPainter* aP, TInt y, const TDesC& aTitle)
     {
-    if (aP) aP->Text(iView.U(24), y + iView.U(12), aTitle, KUiAcc, iView.U(14), ETrue);
-    return y + iView.U(42);
+    if (aP) aP->Text(iView.U(24), y + iView.U(14), aTitle, KUiAcc, iView.U(14), ETrue);
+    return y + iView.U(44);
+    }
+
+TBool CSoundPage::Chosen(const TDesC& aTone) const
+    {
+    TFileName cur;
+    Utf8(iA.tone, cur);
+    return cur.CompareF(aTone) == 0;
+    }
+
+void CSoundPage::ToneRow(TUiPainter* aP, TInt aW, TInt y, TInt aHitId, const TDesC& aTone, const TDesC& aName, TInt aIcon)
+    {
+    if (!aP) return;
+    CClockView& v = iView;
+    TInt pressed = iPressY >= 0 ? iPressed : KHitNone;
+    TRect r(0, y, aW, y + v.U(60));
+    if (pressed == aHitId) aP->Rect(r.iTl.iX, r.iTl.iY, r.iBr.iX, r.iBr.iY, KUiCard);
+    TInt cy = r.Center().iY;
+    TBool on = aHitId != KHitSilent && v.Tones().Previewing(aTone);
+    aP->Circle(v.U(44), cy, v.U(20), on ? KUiAcc : KUiCard2);
+    aP->Icon(on ? EIcPause : aIcon, v.U(44), cy, v.U(18), on ? KUiOnAcc : KUiFg);
+    aP->TextFit(v.U(80), cy - v.U(10), aName, KUiFg, v.U(16), aW - v.U(140));
+    if (Chosen(aTone)) aP->Icon(EIcCheck, aW - v.U(36), cy, v.U(20), KUiAcc);
     }
 
 TInt CSoundPage::Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, TInt& aOut)
@@ -324,29 +484,16 @@ TInt CSoundPage::Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, 
     CClockView& v = iView;
     CTones& t = v.Tones();
     aOut = KHitNone;
-    TInt y = aTop + v.U(6);
-    TInt tw = aW - v.U(48);
-    TInt pressed = iPressY >= 0 ? iPressed : KHitNone;
-    TInt step = v.U(20);
-    if (aP) y += step * aP->Wrap(_L("Your phone rings every alarm with one tone."),
-                                 v.U(24), y, tw, v.U(14), KUiSub, 3, EFalse, step, ETrue);
-    else y += step;
-    if (!t.CanSet())
-        {
-        y += v.U(4);
-        _LIT(KOnly, "Only the phone's Clock app can change it: tap a sound here to hear it, then choose it in Clock settings.");
-        if (aP) y += step * aP->Wrap(KOnly, v.U(24), y, tw, v.U(14), KUiSub, 4, EFalse, step, ETrue);
-        else y += step * 3;
-        y += v.U(12);
-        TRect b(v.U(24), y, v.U(24) + v.U(200), y + v.U(44));
-        if (aP) v.DrawPill(*aP, b, _L("Open Clock settings"), pressed == KHitSettings ? KUiCard2 : KUiPill, KUiAcc, v.U(15));
-        if (aHit && b.Contains(*aHit)) aOut = KHitSettings;
-        y += v.U(44);
-        }
-    y += v.U(16);
     TInt rh = v.U(60);
-    TInt cur = t.CurrentIdx();
-    TInt playing = t.Previewing();
+    TInt y = aTop + v.U(4);
+    // RetroClock's own: the chime and silent
+    y = Section(aP, y, _L("RetroClock"));
+    ToneRow(aP, aW, y, KHitChime, KNullDesC, _L("Chime"), EIcBell);
+    if (aHit && aHit->iY >= y - aTop && aHit->iY < y - aTop + rh) aOut = KHitChime;
+    y += rh;
+    ToneRow(aP, aW, y, KHitSilent, _L("-"), _L("Silent (vibrate only)"), EIcVibrate);
+    if (aHit && aHit->iY >= y - aTop && aHit->iY < y - aTop + rh) aOut = KHitSilent;
+    y += rh + v.U(8);
     for (TInt pass = 0; pass < 2; pass++)
         {
         TBool builtin = pass == 1;
@@ -357,20 +504,13 @@ TInt CSoundPage::Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, 
         for (TInt i = 0; i < t.Count(); i++)
             {
             if (t.Builtin(i) != builtin) continue;
-            TRect r(0, y, aW, y + rh);
             if (aP)
                 {
-                if (pressed == i) aP->Rect(r.iTl.iX, r.iTl.iY, r.iBr.iX, r.iBr.iY, KUiCard);
-                TInt cy = r.Center().iY;
-                TBool on = playing == i;
-                aP->Circle(v.U(44), cy, v.U(20), on ? KUiAcc : KUiCard2);
-                aP->Icon(on ? EIcPause : EIcBell, v.U(44), cy, v.U(18), on ? KUiOnAcc : KUiFg);
                 TBuf<KMaxFileName> nm;
                 t.Name(i, nm);
-                aP->TextFit(v.U(80), cy - v.U(10), nm, KUiFg, v.U(16), aW - v.U(140));
-                if (i == cur) aP->Icon(EIcCheck, aW - v.U(36), cy, v.U(20), KUiAcc);
+                ToneRow(aP, aW, y, i, t.Path(i), nm, EIcBell);
                 }
-            if (aHit && r.Contains(*aHit)) aOut = i;
+            if (aHit && aHit->iY >= y - aTop && aHit->iY < y - aTop + rh) aOut = i;
             y += rh;
             }
         y += v.U(8);
@@ -383,33 +523,42 @@ TInt CSoundPage::Layout(TUiPainter* aP, TInt aW, TInt aTop, const TPoint* aHit, 
     return y - aTop + v.U(24);
     }
 
+void CSoundPage::Choose(const TDesC& aTone)
+    {
+    UiToUtf8(aTone, iA.tone, sizeof(iA.tone));
+    }
+
+void CSoundPage::PlayChosen()
+    {
+    CTones& t = iView.Tones();
+    TFileName cur;
+    Utf8(iA.tone, cur);
+    if (cur.Compare(_L("-")) == 0) { t.StopPreview(); return; }
+    t.Preview(cur, iA.volume);
+    }
+
 void CSoundPage::Tap(const TPoint& aPt)
     {
     TInt hit;
     Layout(NULL, iArea.Width(), 0, &aPt, hit);
     iPressed = KHitNone;
     CTones& t = iView.Tones();
-    if (hit == KHitSettings)
+    if (hit == KHitNone) { iView.Redraw(); return; }
+    TFileName tone;
+    if (hit == KHitChime) tone.Zero();
+    else if (hit == KHitSilent) tone.Copy(_L("-"));
+    else tone.Copy(t.Path(hit));
+    if (hit != KHitSilent && t.Previewing(tone))
+        t.StopPreview();                // a second tap stops it
+    else
         {
-        if (t.OpenClockSettings() != KErrNone) iView.Toast(_L("Couldn't open Clock settings"));
-        iView.Redraw();
-        return;
-        }
-    if (hit < 0) { iView.Redraw(); return; }
-    if (t.Previewing() == hit) t.StopPreview();
-    else t.Preview(hit);
-    if (t.CanSet() && hit != t.CurrentIdx())
-        {
-        if (t.Set(hit) == KErrNone)
+        Choose(tone);
+        PlayChosen();
+        if (hit == KHitSilent)
             {
-            TBuf<KMaxFileName + 16> m;
-            m.Copy(_L("Alarm tone: "));
-            TBuf<KMaxFileName> nm;
-            t.Name(hit, nm);
-            m.Append(nm.Left(m.MaxLength() - m.Length()));
-            iView.Toast(m);
+            iA.vibrate = ETrue;
+            iView.Toast(_L("This alarm will only vibrate"));
             }
-        else iView.Toast(_L("Only the phone's Clock app can change the tone"));
         }
     iView.Redraw();
     }
@@ -423,8 +572,8 @@ CScreen* NewAlarmEditorL(CClockView& aView, TInt aAlarmId, TBool aNew)
     return new (ELeave) CAlarmEditor(aView, *a, aNew);
     }
 
-CScreen* NewSoundPageL(CClockView& aView)
+CScreen* NewSoundPageL(CClockView& aView, Alarm& aAlarm)
     {
     aView.Tones().Refresh();
-    return new (ELeave) CSoundPage(aView);
+    return new (ELeave) CSoundPage(aView, aAlarm);
     }

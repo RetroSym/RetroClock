@@ -18,7 +18,7 @@ if [ ! -f cert/key.pem ]; then
 fi
 S=build/sis
 rm -rf "$S" && mkdir -p "$S/sys/bin" "$S/resource/apps" "$S/private/10003a3f/import/apps"
-cp "$O/retroclock.exe" "$S/sys/bin/"
+cp "$O/retroclock.exe" "$O/retroclockalarm.exe" "$S/sys/bin/"
 cp "$O/retroclock.rsc" "$O/retroclock_aif.mif" "$S/resource/apps/"
 cp "$O/retroclock_reg.rsc" "$S/private/10003a3f/import/apps/"
 mkdir -p dist

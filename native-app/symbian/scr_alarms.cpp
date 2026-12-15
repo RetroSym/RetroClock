@@ -9,7 +9,7 @@ using namespace gl;
 namespace {
 
 enum { KIdNew = -1 };
-enum { KPartNone = 0, KPartTime, KPartToggle, KPartCard, KPartAddWake };
+enum { KPartNone = 0, KPartTime, KPartToggle, KPartCard, KPartAddWake, KPartSnooze };
 
 class CAlarms : public CListScreen
     {
@@ -128,7 +128,21 @@ TInt CAlarms::Card(TUiPainter* aP, TInt aW, TInt y, Alarm& a, const TPoint* aHit
         TBuf<64> days;
         Utf8(db, days);
         line.Append(days);
-        aP->TextFit(r.iTl.iX + v.U(20), y + v.U(16), line, a.on ? KUiFg : KUiSub, v.U(14), r.Width() - v.U(80));
+        if (a.snoozeUntil)
+            {
+            // snoozed: when it rings again, and a tap here ends the snooze
+            Civil c;
+            civilFromSecs(a.snoozeUntil, c);
+            char sb[24];
+            Text st(sb, sizeof(sb));
+            fmtClockLine(c.h, c.mi, v.S().h24, st);
+            TBuf<24> when;
+            Utf8(sb, when);
+            line.Copy(_L("Snoozed until "));
+            line.Append(when);
+            line.Append(_L("  \x2022  Dismiss"));
+            }
+        aP->TextFit(r.iTl.iX + v.U(20), y + v.U(16), line, a.snoozeUntil ? KUiAcc : (a.on ? KUiFg : KUiSub), v.U(14), r.Width() - v.U(80));
         aP->Icon(EIcChevron, r.iBr.iX - v.U(28), y + v.U(26), v.U(16), KUiSub);
         v.DrawTime(*aP, r.iTl.iX + v.U(18), y + v.U(50), a.hh, a.mm, v.U(46),
                    a.on ? kVfLight : kVfThin, a.on ? KUiFg : KUiDim, v.U(20));
@@ -138,6 +152,7 @@ TInt CAlarms::Card(TUiPainter* aP, TInt aW, TInt y, Alarm& a, const TPoint* aHit
         {
         aId = a.id;
         if (tog.Contains(*aHit)) aPart = KPartToggle;
+        else if (a.snoozeUntil && aHit->iY < y + v.U(40)) aPart = KPartSnooze;
         else if (timeBox.Contains(*aHit)) aPart = KPartTime;
         else aPart = KPartCard;
         }
@@ -184,6 +199,10 @@ void CAlarms::Tap(const TPoint& aPt)
     switch (part)
         {
     case KPartToggle: Toggle(*a); break;
+    case KPartSnooze:
+        iView.Clock().CancelSnooze(*a);
+        iView.Toast(_L("Snooze dismissed"));
+        break;
     case KPartTime: iView.PickTime(this, a->id, a->hh, a->mm, a->wake ? _L("Wake up") : _L("Alarm")); break;
     case KPartCard: Open(*a, EFalse); return;
     default: break;

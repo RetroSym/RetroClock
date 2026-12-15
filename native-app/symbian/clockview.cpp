@@ -6,6 +6,7 @@
 #include <eikappui.h>
 #include <apgtask.h>
 #include <aknappui.h>   // AknDef.h: KEikDynamicLayoutVariantSwitch
+#include <aknkeylock.h>
 #include "clockview.h"
 #include "bmputil.h"
 #include "screens.h"
@@ -341,6 +342,14 @@ void CClockView::Render()
     p.NoClip();
     p.Rect(0, 0, W(), H(), KUiBg);
     CScreen* s = Active();
+    if (s->FullScreen())
+        {
+        s->Draw(p, TRect(0, 0, W(), H()));
+        p.NoClip();
+        RenderToast(p);
+        gHbFrames++;
+        return;
+        }
     TRect area(0, TopH(*this), W(), s->Page() ? H() : H() - TabH(*this));
     s->Draw(p, area);
     p.NoClip();
@@ -554,13 +563,66 @@ void CClockView::ClockNote(const TDesC& aText)
     Toast(aText);
     }
 
-void CClockView::TimerDone(TInt /*aTimerId*/)
+void CClockView::ToFront()
     {
-    // bring the app to the front and show the timers
     CEikonEnv* env = CEikonEnv::Static();
     TApaTask task(env->WsSession());
     task.SetWgId(env->RootWin().Identifier());
     task.BringToForeground();
+    }
+
+// A ringing alarm takes the keylock off (without the phone's note), so Snooze and Stop can
+// be tapped at once; it goes back on when the alarm ends.
+void CClockView::KeyLock(TBool aOff)
+    {
+    RAknKeyLock lock;
+    if (lock.Connect() != KErrNone) return;
+    if (aOff && lock.IsKeyLockEnabled())
+        {
+        lock.DisableWithoutNote();
+        iUnlocked = ETrue;
+        }
+    else if (!aOff && iUnlocked)
+        {
+        lock.EnableWithoutNote();
+        iUnlocked = EFalse;
+        }
+    lock.Close();
+    }
+
+void CClockView::AlarmRinging(TInt aAlarmId)
+    {
+    ToFront();
+    KeyLock(ETrue);
+    iTones->StopPreview();
+    iPickOn = EFalse;
+    iMenuOn = EFalse;
+    if (Active()->RingAlarmId()) Pop();
+    CScreen* page = NULL;
+    TRAPD(err, page = NewRingPageL(*this, aAlarmId));
+    if (err == KErrNone) Push(page);
+    Redraw();
+    }
+
+void CClockView::AlarmDone()
+    {
+    // close the ring page wherever it is (a page may have been opened over it)
+    for (TInt i = iPages.Count() - 1; i >= 0; i--)
+        if (iPages[i]->RingAlarmId())
+            {
+            CScreen* s = iPages[i];
+            iPages.Remove(i);
+            delete s;
+            }
+    Active()->Activated();
+    KeyLock(EFalse);
+    Redraw();
+    }
+
+void CClockView::TimerDone(TInt /*aTimerId*/)
+    {
+    // bring the app to the front and show the timers
+    ToFront();
     if (iPickOn) iPickOn = EFalse;
     iMenuOn = EFalse;
     SetTab(ETabTimers);
@@ -954,6 +1016,7 @@ void CClockView::HandlePointerEventL(const TPointerEvent& aEvent)
         iTarget = ENone;
         if (iPickOn) iTarget = EPicker;
         else if (iMenuOn) iTarget = EMenu;
+        else if (s->FullScreen()) iTarget = EContent;
         else if (pt.iY < TopH(*this))
             {
             if (s->Page() && pt.iX < U(64)) iTarget = EBack;
@@ -1007,6 +1070,7 @@ TKeyResponse CClockView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
         {
         if (iPickOn) { iPickOn = EFalse; Redraw(); return EKeyWasConsumed; }
         if (iMenuOn) { iMenuOn = EFalse; Redraw(); return EKeyWasConsumed; }
+        if (Active()->RingAlarmId()) return EKeyWasConsumed;     // Snooze or Stop it
         if (iPages.Count()) { Pop(); return EKeyWasConsumed; }
         }
     return EKeyWasNotConsumed;

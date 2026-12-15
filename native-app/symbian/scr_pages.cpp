@@ -2,7 +2,6 @@
 #include "screens.h"
 #include "ui_gfx.h"
 #include "app.hrh"
-#include "tones.h"
 #include "../core/zones.h"
 
 using namespace gl;
@@ -15,48 +14,71 @@ void Utf8(const char* aText, TDes& aOut)
 namespace {
 
 // ------------------------------------------------------------------ settings
+enum { KSetSnooze = 0, KSetSilence, KSetBackup, KSetVibrate, KSetFormat, KSetRows };
+static const TInt KSnoozeOpts[4] = { 5, 10, 15, 20 };
+static const TInt KSilenceOpts[4] = { 5, 10, 15, 30 };
+
 class CSettings : public CScreen
     {
 public:
-    CSettings(CClockView& aView) : CScreen(aView), iPressSound(EFalse) {}
+    CSettings(CClockView& aView) : CScreen(aView), iPress(-1) {}
     void Title(TDes& aOut) const { aOut.Copy(_L("Settings")); }
     TBool Page() const { return ETrue; }
     void Draw(TUiPainter& aP, const TRect& aArea);
     void Touch(TInt aType, const TPoint& aPt, TInt64 aT);
+    void MenuChosen(TInt aId, TInt aOption);
 private:
+    TInt RowAt(const TPoint& aPt) const;
+    TInt RowY(TInt aRow) const { return iArea.iTl.iY + iView.U(4) + aRow * iView.U(70); }
+    void Row(TUiPainter& aP, TInt aRow, const TDesC& aTitle, const TDesC& aSub);
     TRect iArea;
-    TBool iPressSound;
+    TInt iPress;
     };
+
+static void Minutes(TInt aMin, TDes& aOut)
+    {
+    aOut.Zero();
+    aOut.AppendNum(aMin);
+    aOut.Append(_L(" minutes"));
+    }
+
+void CSettings::Row(TUiPainter& aP, TInt aRow, const TDesC& aTitle, const TDesC& aSub)
+    {
+    CClockView& v = iView;
+    TInt y = RowY(aRow);
+    TInt w = iArea.Width();
+    if (iPress == aRow) aP.Rect(0, y, w, y + v.U(70), KUiCard);
+    aP.Text(v.U(24), y + v.U(12), aTitle, KUiFg, v.U(17));
+    aP.TextFit(v.U(24), y + v.U(38), aSub, KUiSub, v.U(14), w - v.U(116));
+    }
 
 void CSettings::Draw(TUiPainter& aP, const TRect& aArea)
     {
     iArea = aArea;
     CClockView& v = iView;
+    ClockState& st = v.S();
     TInt w = aArea.Width();
-    TInt y = aArea.iTl.iY + v.U(8);
-    aP.Text(v.U(24), y + v.U(12), _L("Vibrate timers"), KUiFg, v.U(17));
-    aP.Text(v.U(24), y + v.U(38), _L("When a timer rings"), KUiSub, v.U(14));
-    v.DrawToggle(aP, w - v.U(76), y + v.U(16), v.S().vibrate);
-    y += v.U(76);
-    aP.Text(v.U(24), y + v.U(12), _L("Clock format"), KUiFg, v.U(17));
-    aP.Text(v.U(24), y + v.U(38), v.S().h24 ? _L("24-hour, as set on the phone") : _L("12-hour, as set on the phone"), KUiSub, v.U(14));
-    y += v.U(76);
-    // the phone's alarm tone (opens the alarm sound page)
-    if (iPressSound) aP.Rect(0, y, w, y + v.U(72), KUiCard);
-    aP.Text(v.U(24), y + v.U(12), _L("Alarm sound"), KUiFg, v.U(17));
-    TBuf<KMaxFileName> tone;
-    v.Tones().CurrentName(tone);
-    aP.TextFit(v.U(24), y + v.U(38), tone, KUiSub, v.U(14), w - v.U(80));
-    aP.Icon(EIcChevron, w - v.U(32), y + v.U(36), v.U(16), KUiDim);
-    y += v.U(76);
-    y += v.U(20) * aP.Wrap(_L("Alarms ring through the phone's own alarms, even in the Silent profile. Snooze length and volume are set in the phone's Clock app."),
-                          v.U(24), y, w - v.U(48), v.U(14), KUiSub, 4, EFalse, v.U(20), ETrue);
-    y += v.U(24);
+    TBuf<24> t;
+    Minutes(st.snoozeMin, t);
+    Row(aP, KSetSnooze, _L("Snooze length"), t);
+    aP.Icon(EIcDown, w - v.U(36), RowY(KSetSnooze) + v.U(35), v.U(16), KUiDim);
+    Minutes(st.silenceMin, t);
+    Row(aP, KSetSilence, _L("Silence after"), t);
+    aP.Icon(EIcDown, w - v.U(36), RowY(KSetSilence) + v.U(35), v.U(16), KUiDim);
+    Row(aP, KSetBackup, _L("Backup reminder"), _L("The phone's note a minute later"));
+    v.DrawToggle(aP, w - v.U(76), RowY(KSetBackup) + v.U(19), st.backup);
+    Row(aP, KSetVibrate, _L("Vibrate timers"), _L("When a timer rings"));
+    v.DrawToggle(aP, w - v.U(76), RowY(KSetVibrate) + v.U(19), st.vibrate);
+    Row(aP, KSetFormat, _L("Clock format"), st.h24 ? _L("24-hour, as set on the phone") : _L("12-hour, as set on the phone"));
+    TInt y = RowY(KSetRows) + v.U(10);
+    y += v.U(20) * aP.Wrap(_L("RetroClock rings its alarms itself, each with its own sound and volume. After the phone restarts, open RetroClock once; until then the backup reminder stands in."),
+                          v.U(24), y, w - v.U(48), v.U(14), KUiSub, 5, EFalse, v.U(20), ETrue);
+    y += v.U(16);
     if (!v.Clock().AlarmServiceOk())
         {
         y += v.U(20) * aP.Wrap(_L("The phone's alarm service could not be reached, so alarms can't be set right now."),
                               v.U(24), y, w - v.U(48), v.U(14), KUiErr, 3, EFalse, v.U(20), ETrue);
-        y += v.U(24);
+        y += v.U(16);
         }
     TBuf<40> about;
     about.Copy(_L("RetroClock "));
@@ -66,32 +88,63 @@ void CSettings::Draw(TUiPainter& aP, const TRect& aArea)
     aP.Text(v.U(24), y, about, KUiDim, v.U(14));
     }
 
+TInt CSettings::RowAt(const TPoint& aPt) const
+    {
+    for (TInt r = 0; r < KSetFormat; r++)
+        if (aPt.iY >= RowY(r) && aPt.iY < RowY(r) + iView.U(70)) return r;
+    return -1;
+    }
+
 void CSettings::Touch(TInt aType, const TPoint& aPt, TInt64 /*aT*/)
     {
-    TInt y = iArea.iTl.iY + iView.U(8);
-    TInt sy = y + 2 * iView.U(76);
-    TBool onSound = aPt.iY >= sy && aPt.iY < sy + iView.U(72);
+    TInt r = RowAt(aPt);
     if (aType != ETouchUp)
         {
-        TBool p = aType == ETouchDown ? onSound : (iPressSound && onSound);
-        if (p != iPressSound) { iPressSound = p; iView.Redraw(); }
+        TInt p = aType == ETouchDown ? r : (r == iPress ? r : -1);
+        if (p != iPress) { iPress = p; iView.Redraw(); }
         return;
         }
-    if (iPressSound && onSound)
+    TInt was = iPress;
+    iPress = -1;
+    iView.Redraw();
+    if (r < 0 || r != was) return;
+    ClockState& st = iView.S();
+    switch (r)
         {
-        iPressSound = EFalse;
-        CScreen* page = NULL;
-        TRAPD(err, page = NewSoundPageL(iView));
-        if (err == KErrNone) iView.Push(page);
-        return;
+    case KSetSnooze:
+    case KSetSilence:
+        {
+        const TInt* opts = r == KSetSnooze ? KSnoozeOpts : KSilenceOpts;
+        TBuf<24> b[4];
+        const TDesC* p[4];
+        for (TInt i = 0; i < 4; i++) { Minutes(opts[i], b[i]); p[i] = &b[i]; }
+        iView.Menu(this, r, p, 4, RowY(r) + iView.U(20));
+        break;
         }
-    iPressSound = EFalse;
-    if (aPt.iY >= y && aPt.iY < y + iView.U(72))
-        {
-        iView.S().vibrate = !iView.S().vibrate;
+    case KSetBackup:
+        st.backup = !st.backup;
+        iView.Clock().CheckAlarms();        // adds or removes the backups
+        for (TInt i = 0; i < st.timerCount; i++) iView.Clock().TimerEdited(st.timers[i]);
         iView.Clock().Save();
-        iView.Redraw();
+        break;
+    case KSetVibrate:
+        st.vibrate = !st.vibrate;
+        iView.Clock().Save();
+        break;
+    default:
+        break;
         }
+    iView.Redraw();
+    }
+
+void CSettings::MenuChosen(TInt aId, TInt aOption)
+    {
+    if (aOption < 0 || aOption > 3) return;
+    ClockState& st = iView.S();
+    if (aId == KSetSnooze) st.snoozeMin = KSnoozeOpts[aOption];
+    else st.silenceMin = KSilenceOpts[aOption];
+    iView.Clock().Save();
+    iView.Redraw();
     }
 
 // ------------------------------------------------------------------ text field + keyboard

@@ -207,7 +207,12 @@ int main()
     w->on = true;
     strcpy(w->label, "Gym\nday, early");
     w->srvCount = 1; w->srv[0] = 55;
+    strcpy(w->tone, "E:\\Sounds\\Digital\\Morning birds, loud.mp3");
+    w->volume = 4; w->rising = false; w->vibrate = false; w->snoozeUntil = 1234567;
+    w->srvMain = 11; w->srvBackup = 12; w->srvSnooze = 13; w->srvSnoozeBackup = 14;
+    s.snoozeMin = 15; s.silenceMin = 5; s.backup = false;
     strcpy(s.timers[0].label, "Tea");
+    s.timers[0].srvBackup = 99;
     static char buf[16384];
     int len = saveState(s, buf, sizeof(buf));
     CHECK(len > 0);
@@ -227,7 +232,16 @@ int main()
         CHECK_INT(y->hh, x.hh); CHECK_INT(y->mm, x.mm); CHECK_INT(y->days, x.days);
         CHECK_INT(y->on, x.on); CHECK_INT(y->wake, x.wake); CHECK_INT(y->srvCount, x.srvCount);
         for (int j = 0; j < x.srvCount; j++) CHECK_INT(y->srv[j], x.srv[j]);
+        CHECK_STR(y->tone, x.tone); CHECK_INT(y->volume, x.volume);
+        CHECK_INT(y->rising, x.rising); CHECK_INT(y->vibrate, x.vibrate);
+        CHECK_INT(y->snoozeUntil, x.snoozeUntil);
+        CHECK_INT(y->srvMain, x.srvMain); CHECK_INT(y->srvBackup, x.srvBackup);
+        CHECK_INT(y->srvSnooze, x.srvSnooze); CHECK_INT(y->srvSnoozeBackup, x.srvSnoozeBackup);
     }
+    CHECK_STR(wakeAlarm(r)->tone, "E:\\Sounds\\Digital\\Morning birds, loud.mp3");
+    CHECK_INT(r.snoozeMin, 15); CHECK_INT(r.silenceMin, 5); CHECK_INT(r.backup, 0);
+    CHECK_INT(r.version, 2);
+    CHECK_INT(r.timers[0].srvBackup, 99);
     CHECK_STR(wakeAlarm(r)->label, "Gym day, early");
     CHECK_INT(r.timerCount, s.timerCount);
     CHECK_INT(r.timers[0].totalMs, s.timers[0].totalMs);
@@ -256,6 +270,45 @@ int main()
     int len2 = saveState(r, buf2, sizeof(buf2));
     CHECK_INT(len2, len);
     CHECK(memcmp(buf, buf2, len) == 0);
+
+    // a 0.1.x file: old entries kept to delete, sound defaults, version 1
+    {
+        static const char old[] = "v=1\nalarm=3,7,30,31,1,0,41;42;43,Gym\n";
+        ClockState& o = g_t;
+        clockInit(o);
+        loadState(o, old, (int)strlen(old));
+        CHECK_INT(o.version, 1);
+        CHECK_INT(o.alarmCount, 1);
+        CHECK_INT(o.alarms[0].srvCount, 3);
+        CHECK_INT(o.alarms[0].srv[2], 43);
+        CHECK_STR(o.alarms[0].tone, "");
+        CHECK_INT(o.alarms[0].volume, 7);
+        CHECK(o.alarms[0].rising && o.alarms[0].vibrate);
+        CHECK_INT(o.alarms[0].srvMain, 0);
+        CHECK_INT(o.snoozeMin, 10); CHECK_INT(o.silenceMin, 10); CHECK(o.backup);
+        CHECK_STR(o.alarms[0].label, "Gym");
+    }
+    // ---- ringing volume
+    CHECK_INT(ringVolume(10, false, 0, 100), 100);
+    CHECK_INT(ringVolume(7, false, 0, 100), 70);
+    CHECK_INT(ringVolume(7, true, 0, 100), 7);
+    CHECK_INT(ringVolume(7, true, 15000, 100), 38);
+    CHECK_INT(ringVolume(7, true, 30000, 100), 70);
+    CHECK_INT(ringVolume(7, true, 99000, 100), 70);
+    CHECK_INT(ringVolume(1, true, 0, 9), 1);
+    CHECK_INT(ringVolume(0, false, 0, 9), 1);
+    CHECK_INT(ringVolume(12, false, 0, 9), 9);
+    // ---- next ring
+    {
+        Alarm x; memset(&x, 0, sizeof(x)); alarmDefaults(x);
+        x.hh = 7; x.mm = 0; x.on = false;
+        i64 now2 = at(2026, 12, 15, 8, 0);
+        CHECK_INT(alarmNextDue(x, now2), 0);
+        x.on = true;
+        CHECK_INT(alarmNextDue(x, now2), at(2026, 12, 16, 7, 0));
+        x.days = kSat;
+        CHECK_INT(alarmNextDue(x, now2), at(2026, 12, 19, 7, 0));
+    }
 
     // too small a buffer says so
     char small[32];

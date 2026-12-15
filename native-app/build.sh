@@ -25,11 +25,11 @@ EPOCROOT=$SDK/s60_32/
   flock /tmp/symbian-build.lock sh -c 'bldmake bldfiles && abld build -k gcce urel' >../build.log 2>&1
 ) || true
 rel="${EPOCROOT}epoc32/release/gcce/urel"; z="${EPOCROOT}epoc32/data/z"
-if grep -qE "\*\*\*|error:|Error:|undefined reference" "$B/build.log" || [ ! -f "$rel/retroclock.exe" ]; then
+if grep -qE "\*\*\*|error:|Error:|undefined reference" "$B/build.log" || [ ! -f "$rel/retroclock.exe" ] || [ ! -f "$rel/retroclockalarm.exe" ]; then
   echo "build failed:"; grep -E "\*\*\*|error|Error|undefined" "$B/build.log" | head -60; exit 1
 fi
 mkdir -p "$B/out"
 "$SDK/csl-gcc/bin/mifconv" "$B/out/retroclock_aif.mif" /c32 gfx/retroclock.svg >"$B/mifconv.log" 2>&1 || { cat "$B/mifconv.log"; exit 1; }
-cp "$rel/retroclock.exe" "$z/resource/apps/retroclock.rsc" "$z/private/10003a3f/import/apps/retroclock_reg.rsc" "$B/out/"
+cp "$rel/retroclock.exe" "$rel/retroclockalarm.exe" "$z/resource/apps/retroclock.rsc" "$z/private/10003a3f/import/apps/retroclock_reg.rsc" "$B/out/"
 echo "retroclock.exe: $(wc -c <"$B/out/retroclock.exe") bytes"
 sh ./pack_sis.sh "$VERSION"

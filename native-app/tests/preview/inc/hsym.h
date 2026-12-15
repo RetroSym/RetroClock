@@ -125,8 +125,13 @@ class CActive : public CBase { public: enum TPriority { EPriorityIdle = -100, EP
 class CActiveScheduler { public: static void Add(CActive*) {} };
 class TCallBack { public: TCallBack() : iFunction(0), iPtr(0) {} TCallBack(TInt (*f)(TAny*), TAny* p) : iFunction(f), iPtr(p) {} TInt CallBack() const { return iFunction ? iFunction(iPtr) : 0; } TInt (*iFunction)(TAny*); TAny* iPtr; };
 class CPeriodic : public CActive { public: CPeriodic() : CActive(0) {} static CPeriodic* NewL(TInt) { return new CPeriodic; } void Start(TInt, TInt, TCallBack c) { iCb = c; SetActive(); } void RunL() {} void DoCancel() {} TCallBack iCb; };
+class CAsyncCallBack : public CActive { public: CAsyncCallBack(const TCallBack& c, TInt) : CActive(0), iCb(c) {} void CallBack() { SetActive(); } void RunL() {} void DoCancel() {} TCallBack iCb; };
+class TFullName : public TBuf<256> {};
+class TFindProcess { public: TFindProcess(const TDesC&) {} TInt Next(TFullName&) { return KErrNotFound; } };
 class CIdle : public CActive { public: CIdle() : CActive(0) {} static CIdle* NewL(TInt) { return new CIdle; } void Start(TCallBack c) { iCb = c; SetActive(); } void RunL() {} void DoCancel() {} TCallBack iCb; };
 class RHandleBase { public: RHandleBase() : iHandle(0) {} void Close() {} TInt Handle() const { return iHandle; } protected: TInt iHandle; };
+class RProcess : public RHandleBase { public: TInt Create(const TDesC&, const TDesC&) { return KErrNotSupported; } void Resume() {} };
+static const TPtrC16 KNullDesC((const wchar_t*)L"");
 class TTimeIntervalMicroSeconds32 { public: TTimeIntervalMicroSeconds32(TInt a) : i(a) {} TInt Int() const { return i; } TInt i; };
 class RTimer : public RHandleBase { public: TInt CreateLocal() { return 0; } void After(TRequestStatus&, TTimeIntervalMicroSeconds32) {} void HighRes(TRequestStatus&, TTimeIntervalMicroSeconds32) {} void Cancel() {} void At(TRequestStatus&, const class TTime&) {} };
 class RAllocator {};

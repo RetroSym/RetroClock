@@ -1,0 +1,19 @@
+// retroclockalarm.exe: opens RetroClock when one of its alarms falls due while it is closed
+// (see symbian/alarmhelper.cpp). No screen; RetroClock starts it.
+TARGET          retroclockalarm.exe
+TARGETTYPE      exe
+UID             0 0xE7A3D5E2
+SECUREID        0xE7A3D5E2
+VENDORID        0
+CAPABILITY      ReadUserData
+EPOCPROCESSPRIORITY background
+EPOCSTACKSIZE   0x4000
+EPOCHEAPSIZE    0x1000 0x40000
+
+SOURCEPATH      ..\symbian
+SOURCE          alarmhelper.cpp
+
+USERINCLUDE     ..\symbian
+SYSTEMINCLUDE   \epoc32\include
+
+LIBRARY         euser.lib alarmclient.lib alarmshared.lib apgrfx.lib apparc.lib

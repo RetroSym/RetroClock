@@ -5,23 +5,35 @@ Look and feel
 - Tab bar: five tabs, the chosen one has a pill; switching is instant.
 - Scrolling long lists (alarms, cities, city search, laps) is smooth.
 
-Alarms
-- New alarm with + and the dial: a toast says how long until it rings; it shows in the phone's
-  own Clock app too.
-- Close RetroClock: the alarm still rings at the right minute, with the phone's alarm screen and snooze.
+Alarms (0.2.0: RetroClock rings them itself)
+- New alarm with + and the dial: a toast says how long until it rings. It does NOT show in the
+  phone's own Clock app, and the phone's Clock alarms made by 0.1.x are gone after RetroClock
+  is opened once.
+- Alarm a minute ahead, RetroClock open: at the minute the full-screen ring page shows the time,
+  the alarm's name, Snooze N min and Stop, with the alarm's sound at its volume.
+- Same, with RetroClock closed (Exit from the menu): RetroClock opens by itself within a few
+  seconds of the minute and rings.
+- Same, with the keylock on and the screen off: the screen lights, the keylock comes off while
+  it rings and goes back on after Stop or Snooze.
+- Snooze: the toast says until when; the card says "Snoozed until ... Dismiss"; it rings again
+  then. Tapping that line ends the snooze.
+- Nothing pressed: it stops by itself after Settings > Silence after, with a toast.
+- Silent profile: does the alarm still play its sound? (the phone may mute it; vibration stays)
+- Per alarm: Sound row opens the sound page. Volume slider plays the chosen sound at the new
+  volume on release; Gradually increase volume starts quiet. Tapping a sound plays it (pause icon
+  while it plays), a second tap stops it; the check moves to it. Chime and Silent (vibrate only)
+  are at the top. Save keeps the sound, back arrow doesn't.
+- Vibrate row in the editor; a silent alarm keeps vibration on.
+- Restart the phone, do not open RetroClock: at the alarm the phone shows its own note
+  "<name> (open RetroClock)" a minute later (Settings > Backup reminder on). Open RetroClock once
+  and alarms ring by themselves again.
+- Settings: Snooze length and Silence after menus; Backup reminder switch.
 - Repeating days (open a card, tap the day circles, Save): rings on those days only.
-- Set the phone to the Silent profile, set an alarm a minute ahead, close RetroClock:
-  it rings with the alarm tone, getting louder, not just a note on the screen (0.1.2).
-- Alarms made before 0.1.2 ring with sound too after RetroClock is opened once.
-- Tap an alarm card: the edit page opens (time, Edit, on/off, days, Alarm name, Sound,
-  Delete, Save). Back without Save changes nothing.
 - Time picker: the keyboard icon switches to typed Hour and Minute with a keypad;
   the clock icon switches back; AM/PM and OK work in both.
-- Alarm sound page: tapping a sound plays it for a few seconds; if the phone lets
-  RetroClock change the tone it gets a check, otherwise Open Clock settings opens the
-  phone's Clock settings, where the alarm tone can be chosen.
-- Switch an alarm off in the phone's Clock app: RetroClock shows it off next time it is opened.
 - Change the phone's time zone or clock: alarms still ring at the same wall-clock time.
+- E:\retroclock_log.txt shows "alarm add", "helper start", "alarm N rings" and the player's
+  steps ("ringer: ...") if something doesn't ring.
 
 World clock
 - Add Kolkata, London, New York, Sydney: names, "ahead/behind" texts and times match the phone.
@@ -29,7 +41,7 @@ World clock
 Timers
 - Keypad: type 1 3 0 → 1m 30s; the chips set 1, 5, 10, 15 minutes.
 - Timer rings with a chime and vibration (Settings can turn vibration off), the app comes to the front.
-- Start a 1 minute timer and close the app: the phone's alarm rings within a minute after it ends.
+- Start a 1 minute timer and close the app: RetroClock opens and rings within a minute after it ends.
 - Tap the ring to start / pause; +1:00 and Reset under it, X deletes, tap the name for a label.
 
 Stopwatch

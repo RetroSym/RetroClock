@@ -30,6 +30,8 @@ public:
     virtual TBool Fab() const { return EFalse; }                 // shows the + button
     virtual void FabPressed() {}
     virtual TBool Page() const { return EFalse; }                // pushed page: back arrow, no tabs
+    virtual TBool FullScreen() const { return EFalse; }          // a page without the top bar
+    virtual TInt RingAlarmId() const { return 0; }               // the ringing alarm's page
     virtual void TimePicked(TInt /*aId*/, TInt /*aHh*/, TInt /*aMm*/) {}
     virtual void MenuChosen(TInt /*aId*/, TInt /*aOption*/) {}
     virtual void Activated() {}
@@ -116,6 +118,8 @@ public:
     // the UI is on screen (foreground): clocks tick
     void SetForeground(TBool aFg);
     void TimerDone(TInt aTimerId);
+    void AlarmRinging(TInt aAlarmId);
+    void AlarmDone();
 private:
     CClockView();
     void ConstructL(RFs& aFs);
@@ -138,6 +142,8 @@ private:
     void PickerKeys(TBool aOn);
     void MenuTouch(TInt aType, const TPoint& aPt);
     void CreateBuffersL();
+    void ToFront();
+    void KeyLock(TBool aOff);
     void StartFrames();
     void ScheduleTick();
     static TInt TickCb(TAny* aSelf);
@@ -186,5 +192,6 @@ private:
     TBuf<96> iToast;
     TInt64 iToastUntil;
     TBool iDirty;
+    TBool iUnlocked;            // the keylock was on and RetroClock took it off for a ring
     };
 #endif

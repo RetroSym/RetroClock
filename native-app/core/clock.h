@@ -14,7 +14,11 @@
 namespace gl {
 
 enum { kMaxAlarms = 40, kMaxTimers = 12, kMaxCities = 30, kMaxLaps = 99,
-       kMaxSrv = 7, kLabelCap = 48 };
+       kMaxSrv = 7, kLabelCap = 48, kToneCap = 160 };
+
+// an alarm's sound: a sound file's path, or one of these
+#define GL_TONE_CHIME ""            // RetroClock's own chime (made in code, always there)
+#define GL_TONE_SILENT "-"          // no sound, vibration only
 
 // ------------------------------------------------------------------ alarms
 struct Alarm
@@ -25,9 +29,26 @@ struct Alarm
     bool on;
     bool wake;              // the "Wake up" alarm (at most one), shown on top and on Bedtime
     char label[kLabelCap];
-    int srvCount;           // ids the phone's alarm service gave us for this alarm
+    // how it rings (RetroClock rings its alarms itself)
+    char tone[kToneCap];    // UTF-8 path of a sound file, GL_TONE_CHIME or GL_TONE_SILENT
+    int volume;             // 1..10
+    bool rising;            // starts quiet and gets louder over the first 30 seconds
+    bool vibrate;
+    i64 snoozeUntil;        // local seconds while snoozed, else 0
+    // entries in the phone's alarm service (0 = none): the one that wakes RetroClock at
+    // the next ring, the phone's own reminder a minute later in case RetroClock could not
+    // run (after a phone restart), and the same two for a snooze
+    i32 srvMain, srvBackup, srvSnooze, srvSnoozeBackup;
+    // 0.1.x save files: the alarm's old entries (the phone's Clock alarms), to delete
+    int srvCount;
     i32 srv[kMaxSrv];
 };
+void alarmDefaults(Alarm& a);   // chime, volume 7, rising, vibrate
+// when the alarm rings next (local seconds, after now), 0 when it is off
+i64 alarmNextDue(const Alarm& a, i64 nowLocal);
+// the player volume while ringing: aVolume 1..10 of aMax; rising starts at a tenth and
+// reaches it after 30 seconds
+int ringVolume(int aVolume, bool aRising, i64 aMsRinging, int aMax);
 
 // what to hand the phone's alarm service for one alarm
 enum SrvRepeat { kRepeatOnce = 0, kRepeatDaily, kRepeatWeekly };
@@ -56,7 +77,8 @@ struct Timer
     int state;              // TimerState
     i64 leftMs;             // ready/paused: time left
     i64 endUtc;             // running: when it reaches 0 (UTC ms)
-    i32 srv;                // backup alarm in the phone's alarm service, 0 = none
+    i32 srv;                // alarm service entry that wakes RetroClock at the end, 0 = none
+    i32 srvBackup;          // the phone's own reminder a minute later (phone restarted), 0 = none
     char label[kLabelCap];
 };
 i64 timerLeft(const Timer& t, i64 nowUtc);      // negative once it is over
@@ -119,6 +141,11 @@ struct ClockState
     bool h24;               // mirrors the phone's clock format (not saved)
     bool vibrate;           // timers vibrate while they ring
     int tab;                // last tab shown
+    int snoozeMin;          // 5..30
+    int silenceMin;         // an alarm stops ringing by itself after this
+    bool backup;            // the phone's own reminder a minute after each ring, for when
+                            // RetroClock could not run (after a phone restart)
+    int version;            // of the loaded save file (not saved: always written as 2)
 };
 
 void clockInit(ClockState& s);              // first run: a wake-up alarm at 6:00 every day, off
