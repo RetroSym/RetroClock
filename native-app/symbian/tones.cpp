@@ -3,6 +3,7 @@
 #include <mdaaudiosampleplayer.h>
 #include <coemain.h>
 #include <vwsdef.h>
+#include <coeaui.h>
 #include "tones.h"
 #include "ui_gfx.h"
 #include "ui_log.h"
