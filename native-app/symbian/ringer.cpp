@@ -117,7 +117,9 @@ void CRinger::Open()
         {
         TFileName f;
         if (SoundFile(iSound, f))
+            {
             TRAP(err, iPlayer = CMdaAudioPlayerUtility::NewFilePlayerL(f, *this));
+            }
         else
             {
             // no installed file: make the sound in code (slow the first time, then kept)
