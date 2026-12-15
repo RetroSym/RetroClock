@@ -22,7 +22,7 @@ cp "$O/retroclock.exe" "$O/retroclockalarm.exe" "$S/sys/bin/"
 cp "$O/retroclock.rsc" "$O/retroclock_aif.mif" "$S/resource/apps/"
 cp "$O/retroclock_reg.rsc" "$S/private/10003a3f/import/apps/"
 mkdir -p dist
-"$PY" "$ENS" simplesis --uid=0xE7A3D5E1 --version="$VERSION" --caption="RetroClock" --vendor="RetroClock" \
+"$PY" "$ENS" simplesis --uid=0xE7A3D50C --version="$VERSION" --caption="RetroClock" --vendor="RetroClock" \
   --cert=cert/cert.pem --privkey=cert/key.pem "$S" "dist/RetroClock-$VERSION.sis" </dev/null >build/simplesis.log 2>&1 \
   || { cat build/simplesis.log; exit 1; }
 echo "dist/RetroClock-$VERSION.sis: $(wc -c <"dist/RetroClock-$VERSION.sis") bytes"

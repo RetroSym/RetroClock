@@ -1,4 +1,4 @@
-// app: Avkon application shell for RetroClock (UID 0xE7A3D5E1).
+// app: Avkon application shell for RetroClock (UID 0xE7A3D50C).
 // Full screen (no status pane, no softkeys), portrait, touch compatible.
 #ifndef RC_APP_H
 #define RC_APP_H
@@ -6,7 +6,7 @@
 #include <akndoc.h>
 #include <aknappui.h>
 
-const TUid KUidRetroClock = { 0xE7A3D5E1 };
+const TUid KUidRetroClock = { 0xE7A3D50C };
 class CClockView;
 
 class CRcApplication : public CAknApplication

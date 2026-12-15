@@ -12,10 +12,10 @@
 #include <apgcli.h>
 #include <apacmdln.h>
 
-const TUid KRetroClockCategory = { 0xE7A3D5E1 };
+const TUid KRetroClockCategory = { 0xE7A3D50C };
 _LIT(KAppExe, "retroclock.exe");
-_LIT(KAppProcess, "retroclock[e7a3d5e1]*");
-_LIT(KSelfProcess, "retroclockalarm[e7a3d5e2]*");
+_LIT(KAppProcess, "retroclock[e7a3d50c]*");
+_LIT(KSelfProcess, "retroclockalarm[e7a3d50d]*");
 
 class CWatch : public CActive
     {

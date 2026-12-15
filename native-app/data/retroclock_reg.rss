@@ -1,7 +1,7 @@
 #include <appinfo.rh>
 #include <retroclock.rsg>
 UID2 KUidAppRegistrationResourceFile
-UID3 0xE7A3D5E1
+UID3 0xE7A3D50C
 RESOURCE APP_REGISTRATION_INFO
     {
     app_file = "retroclock";

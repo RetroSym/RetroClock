@@ -20,7 +20,9 @@ Paths can be overridden with SDK, TOOLS, PY and ENS in the environment.
 
 3. If the build fails, the first errors are printed and the full log is `build/fp2/build.log`.
 
-The app UID is 0xE7A3D5E1 and the alarm helper's (`retroclockalarm.exe`) is 0xE7A3D5E2.
+The app UID is 0xE7A3D50C and the alarm helper's (`retroclockalarm.exe`) is 0xE7A3D50D,
+registered in the owner's UID list. Versions up to 0.2.0 used 0xE7A3D5E1 and 0xE7A3D5E2,
+which clashed with another app, so 0.2.1 is a new app to the phone.
 The version is `RC_VERSION` in `symbian/app.hrh`.
 Capabilities: ReadUserData and WriteUserData for the app, ReadUserData for the helper (the
 phone's alarm service needs them; both are allowed for a self-signed install).
@@ -32,4 +34,4 @@ the helper's .mmp leaves it out.
 
 Copy the .sis to the phone (`E:\Install\`), open it in the file manager and install to the
 memory card. The app shows as RetroClock in the menu. Its log is `E:\retroclock_log.txt` and its
-settings are in `C:\private\E7A3D5E1\clock.txt`.
+settings are in `C:\private\E7A3D50C\clock.txt`.

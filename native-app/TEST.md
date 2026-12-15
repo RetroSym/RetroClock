@@ -5,7 +5,11 @@ Look and feel
 - Tab bar: five tabs, the chosen one has a pill; switching is instant.
 - Scrolling long lists (alarms, cities, city search, laps) is smooth.
 
-Alarms (0.2.0: RetroClock rings them itself)
+Update to 0.2.1 (new app IDs)
+- With the old RetroClock's alarms switched off and the app removed, 0.2.1 installs and opens
+  with no alarms; the phone's own Clock app shows no RetroClock entries.
+
+Alarms (since 0.2.0: RetroClock rings them itself)
 - New alarm with + and the dial: a toast says how long until it rings. It does NOT show in the
   phone's own Clock app, and the phone's Clock alarms made by 0.1.x are gone after RetroClock
   is opened once.

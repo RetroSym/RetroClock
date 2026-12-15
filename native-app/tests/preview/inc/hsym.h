@@ -182,7 +182,7 @@ class TEntry { public: TInt iSize; };
 enum TFileMode { EFileRead = 0, EFileShareExclusive = 0, EFileShareReadersOnly = 2, EFileShareReadersOrWriters = 4, EFileShareAny = 8, EFileStreamText = 0x100, EFileWrite = 0x200 };
 enum TSeek { ESeekStart, ESeekCurrent, ESeekEnd };
 enum TDriveNumber { EDriveC = 2, EDriveE = 4 };
-class RFs : public RHandleBase { public: TInt Connect() { return 0; } TInt MkDirAll(const TDesC&); TInt Delete(const TDesC&); TInt Rename(const TDesC&, const TDesC&); TInt PrivatePath(TDes& a) { a.Copy(_L("\\private\\E7A3D5E1\\")); return 0; } TInt Replace(const TDesC&, const TDesC&); TInt Entry(const TDesC&, TEntry&); TInt CreatePrivatePath(TInt) { return 0; } };
+class RFs : public RHandleBase { public: TInt Connect() { return 0; } TInt MkDirAll(const TDesC&); TInt Delete(const TDesC&); TInt Rename(const TDesC&, const TDesC&); TInt PrivatePath(TDes& a) { a.Copy(_L("\\private\\E7A3D50C\\")); return 0; } TInt Replace(const TDesC&, const TDesC&); TInt Entry(const TDesC&, TEntry&); TInt CreatePrivatePath(TInt) { return 0; } };
 class RFile : public RHandleBase { public: RFile() : iF(0) {} TInt Open(RFs&, const TDesC&, TUint); TInt Replace(RFs&, const TDesC&, TUint); TInt Create(RFs&, const TDesC&, TUint); TInt Read(TDes8&); TInt Read(TDes8& d, TInt) { return Read(d); } TInt Write(const TDesC8&); TInt Size(TInt&) const; TInt SetSize(TInt); TInt Seek(TSeek, TInt&) const; TInt Flush(); void Close(); void* iF; };
 class BaflUtils { public: static TBool FileExists(const RFs&, const TDesC&); static TInt EnsurePathExistsL(RFs& f, const TDesC& p) { return f.MkDirAll(p); } };
 class CnvUtfConverter { public: static TInt ConvertToUnicodeFromUtf8(TDes16&, const TDesC8&); static TInt ConvertFromUnicodeToUtf8(TDes8&, const TDesC16&); };

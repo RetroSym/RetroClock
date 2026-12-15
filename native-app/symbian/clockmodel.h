@@ -1,5 +1,5 @@
 // clockmodel: the app's state on the phone. Keeps gl::ClockState (core/clock), saves it to
-// C:\private\E7A3D5E1\clock.txt and rings alarms and timers itself, with each alarm's own
+// C:\private\E7A3D50C\clock.txt and rings alarms and timers itself, with each alarm's own
 // sound and volume. The phone's alarm service only keeps time: each alarm has an entry
 // there that rings nothing and shows nothing (the phone's Clock app doesn't list it); when
 // it falls due the service tells RetroClock, or its small helper (retroclockalarm.exe)

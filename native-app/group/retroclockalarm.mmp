@@ -2,8 +2,8 @@
 // (see symbian/alarmhelper.cpp). No screen; RetroClock starts it.
 TARGET          retroclockalarm.exe
 TARGETTYPE      exe
-UID             0 0xE7A3D5E2
-SECUREID        0xE7A3D5E2
+UID             0 0xE7A3D50D
+SECUREID        0xE7A3D50D
 VENDORID        0
 CAPABILITY      ReadUserData
 EPOCSTACKSIZE   0x4000

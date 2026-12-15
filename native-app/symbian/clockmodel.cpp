@@ -13,14 +13,14 @@ using namespace gl;
 // RetroClock's own entries in the phone's alarm service: they show nothing and ring nothing
 // (EAlarmCharacteristicsDoNotNotifyAlarmAlertServer), so the phone's Clock app doesn't list
 // them; the service only tells RetroClock and its helper when one falls due.
-const TUid KRetroClockCategory = { 0xE7A3D5E1 };
+const TUid KRetroClockCategory = { 0xE7A3D50C };
 // The backups and the bedtime reminder use the SDK's clock category: the phone shows them as
 // a reminder note with the calendar tone at the profile's volume (not the phone Clock app's
 // category 0x101F793A, which would make them the phone's own alarms).
 // a timer rings this long in the app, then stays "Time's up" quietly
 const TInt64 KRingMs = 2 * 60 * 1000;
 _LIT(KHelperExe, "retroclockalarm.exe");
-_LIT(KHelperProcess, "retroclockalarm[e7a3d5e2]*");
+_LIT(KHelperProcess, "retroclockalarm[e7a3d50d]*");
 
 static TTime Epoch()
     {
@@ -46,7 +46,7 @@ void CClock::ConstructL()
     {
     clockInit(iS);
     LocaleChanged();
-    // C:\private\E7A3D5E1\clock.txt
+    // C:\private\E7A3D50C\clock.txt
     TFileName priv;
     User::LeaveIfError(iFs.PrivatePath(priv));
     iFs.CreatePrivatePath(EDriveC);

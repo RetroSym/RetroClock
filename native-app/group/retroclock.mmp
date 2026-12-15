@@ -1,10 +1,10 @@
-// RetroClock (Avkon C++), Nokia 808 Belle, built with the S60 3.2 SDK. UID 0xE7A3D5E1.
+// RetroClock (Avkon C++), Nokia 808 Belle, built with the S60 3.2 SDK. UID 0xE7A3D50C.
 // UI (clockview + scr_* screens), model (clockmodel: state, the phone's alarm service,
 // timers ringing), and the portable core (time texts, cities, clock rules, digits, chime).
 TARGET          retroclock.exe
 TARGETTYPE      exe
-UID             0x100039CE 0xE7A3D5E1
-SECUREID        0xE7A3D5E1
+UID             0x100039CE 0xE7A3D50C
+SECUREID        0xE7A3D50C
 VENDORID        0
 // the alarm service needs ReadUserData / WriteUserData (both self-signable)
 CAPABILITY      ReadUserData WriteUserData
