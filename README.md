@@ -76,6 +76,10 @@ start at once; if one is missing, the app makes it in code.
 `symbian/` is the S60 3.2 (Belle) UI, and `tests/preview/` renders the real UI on a PC.
 See `native-app/BUILD.md` for building and `native-app/TEST.md` for what to check on the phone.
 
+## Credit
+
+If you build on this, a link back to this repository is appreciated.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
